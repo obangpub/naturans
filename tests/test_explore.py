@@ -1,0 +1,80 @@
+import json
+from dataclasses import replace
+
+import numpy as np
+from PIL import Image
+
+from naturans.config import growth_config_from_dict
+from naturans.explore import (
+    grow_gallery,
+    measure_morphology,
+    perturbed_candidates,
+    published_candidates,
+)
+from naturans.published import PUBLISHED_PARAMETER_SETS
+from naturans.simulation import grow_crystal, load_crystal
+
+
+def test_morphology_of_a_deterministic_crystal(small_config):
+    crystal = grow_crystal(small_config)
+    morphology = measure_morphology(crystal)
+    assert morphology.asymmetry == 0.0
+    assert morphology.sites == crystal.attached.sum()
+    assert morphology.tip_radius == small_config.stop_radius
+    assert 0.1 < morphology.fill_fraction < 1.0
+    assert 0.0 < morphology.edge_fraction < 1.0
+
+
+def test_morphology_of_a_single_site_and_of_a_noisy_crystal(small_config):
+    seed_only = grow_crystal(replace(small_config, max_steps=1))
+    assert measure_morphology(seed_only).edge_fraction == 1.0
+    assert measure_morphology(seed_only).fill_fraction == 1.0
+    noisy = grow_crystal(replace(small_config, sigma=1e-3, seed=4))
+    assert 0.0 < measure_morphology(noisy).asymmetry < 0.5
+
+
+def test_perturbed_candidates_are_seeded_neighbors_of_the_base(small_config):
+    first = perturbed_candidates(small_config, count=6, spread=0.2, seed=3)
+    again = perturbed_candidates(small_config, count=6, spread=0.2, seed=3)
+    other = perturbed_candidates(small_config, count=6, spread=0.2, seed=4)
+    assert first == again and first != other
+    assert first[0] == small_config
+    assert len({candidate.name for candidate in first}) == 6
+    for candidate in first[1:]:
+        assert candidate.kinetics.beta > 1.0
+        assert candidate.domain_radius == small_config.domain_radius
+        for name in ("alpha", "theta", "kappa", "mu", "gamma"):
+            ratio = getattr(candidate.kinetics, name) / getattr(small_config.kinetics, name)
+            assert np.exp(-0.21) < ratio < np.exp(0.21) and ratio != 1.0
+
+
+def test_published_candidates_cover_every_published_parameter_set():
+    candidates = published_candidates(stop_radius=40, max_steps=100, seed=9)
+    assert [c.name for c in candidates] == [p.label for p in PUBLISHED_PARAMETER_SETS]
+    assert all(c.stop_radius == 40 and c.max_steps == 100 and c.seed == 9 for c in candidates)
+
+
+def test_gallery_index_is_enough_to_regrow_each_candidate(small_config, tmp_path):
+    base = replace(small_config, stop_radius=25, domain_radius=40, sigma=1e-4, seed=8)
+    candidates = perturbed_candidates(base, count=3, spread=0.1, seed=1)
+    sheet_path = grow_gallery(candidates, tmp_path / "gallery", thumbnail_size=96, columns=2)
+
+    with Image.open(sheet_path) as sheet:
+        assert sheet.width > 2 * 96 and sheet.height > 2 * 96
+    index = json.loads((tmp_path / "gallery" / "index.json").read_text(encoding="utf-8"))
+    assert [entry["config"]["name"] for entry in index] == [c.name for c in candidates]
+    for entry, candidate in zip(index, candidates, strict=True):
+        assert set(entry["morphology"]) == {
+            "steps",
+            "tip_radius",
+            "sites",
+            "fill_fraction",
+            "edge_fraction",
+            "asymmetry",
+        }
+        regrown_config = growth_config_from_dict(entry["config"])
+        assert regrown_config == candidate
+        saved = load_crystal(tmp_path / "gallery" / "crystals" / f"{candidate.name}.npz")
+        regrown = grow_crystal(regrown_config)
+        assert np.array_equal(regrown.crystal_mass, saved.crystal_mass)
+        assert entry["morphology"]["steps"] == regrown.steps == saved.steps

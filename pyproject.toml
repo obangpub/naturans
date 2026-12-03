@@ -1,0 +1,39 @@
+[project]
+name = "naturans"
+version = "0.0.1"
+description = "Pattern-forming physics for art and fabrication"
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Joseph J. Thiebes", email = "joseph@thiebes.org" }]
+requires-python = ">=3.12"
+dependencies = [
+    "freetype-py>=2.5.1",
+    "numba>=0.61",
+    "numpy>=2.0",
+    "pillow>=11.0",
+    "scipy>=1.14",
+    "uharfbuzz>=0.57.0",
+]
+
+[project.scripts]
+naturans = "naturans.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.9",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.21,<0.12"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

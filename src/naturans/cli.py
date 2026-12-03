@@ -1,0 +1,82 @@
+"""Command-line tools for growing crystals, making galleries, and taking quick looks."""
+
+import argparse
+from pathlib import Path
+
+from PIL import Image
+
+from naturans.config import load_candidate_configs, load_growth_config
+from naturans.explore import grow_gallery, perturbed_candidates, published_candidates
+from naturans.render import render_quicklook
+from naturans.simulation import grow_crystal, load_crystal, save_crystal
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="naturans", description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    grow = commands.add_parser("grow", help="grow one crystal from a configuration file")
+    grow.add_argument("config", type=Path)
+    grow.add_argument("--output", type=Path, help="crystal file (default output/runs/<name>.npz)")
+    grow.set_defaults(run=_grow)
+
+    explore = commands.add_parser("explore", help="grow a gallery of candidate crystals")
+    explore.add_argument("gallery_dir", type=Path)
+    source = explore.add_mutually_exclusive_group(required=True)
+    source.add_argument("--published", action="store_true", help="the published parameter sets")
+    source.add_argument(
+        "--candidates", type=Path, help="TOML file listing candidate configurations"
+    )
+    source.add_argument("--around", type=Path, help="random neighbors of this configuration")
+    explore.add_argument("--count", type=int, default=15, help="candidates for --around")
+    explore.add_argument("--spread", type=float, default=0.2, help="log-scale spread for --around")
+    explore.add_argument("--seed", type=int, default=0)
+    explore.add_argument("--stop-radius", type=int, default=220, help="for --published, in sites")
+    explore.add_argument("--max-steps", type=int, default=60000, help="for --published")
+    explore.add_argument("--columns", type=int, default=5)
+    explore.set_defaults(run=_explore)
+
+    quicklook = commands.add_parser("quicklook", help="diagnostic picture of a grown crystal")
+    quicklook.add_argument("crystal", type=Path)
+    quicklook.add_argument("image", type=Path)
+    quicklook.add_argument("--size", type=int, default=1200, help="image side in pixels")
+    quicklook.set_defaults(run=_quicklook)
+
+    arguments = parser.parse_args()
+    arguments.run(arguments)
+
+
+def _grow(arguments: argparse.Namespace) -> None:
+    config = load_growth_config(arguments.config)
+    output = arguments.output or Path("output") / "runs" / f"{config.name}.npz"
+    crystal = grow_crystal(config, progress=_print_progress)
+    save_crystal(crystal, output)
+    print(f"{output}: {crystal.steps} steps, tip radius {crystal.tip_radius} sites")
+
+
+def _print_progress(step: int, tip_radius: int) -> None:
+    print(f"step {step}, tip radius {tip_radius} sites", flush=True)
+
+
+def _explore(arguments: argparse.Namespace) -> None:
+    if arguments.published:
+        candidates = published_candidates(
+            arguments.stop_radius, arguments.max_steps, arguments.seed
+        )
+    elif arguments.candidates:
+        candidates = load_candidate_configs(arguments.candidates)
+    else:
+        base = load_growth_config(arguments.around)
+        candidates = perturbed_candidates(base, arguments.count, arguments.spread, arguments.seed)
+    sheet_path = grow_gallery(candidates, arguments.gallery_dir, columns=arguments.columns)
+    print(sheet_path)
+
+
+def _quicklook(arguments: argparse.Namespace) -> None:
+    crystal = load_crystal(arguments.crystal)
+    arguments.image.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(render_quicklook(crystal, arguments.size)).save(arguments.image)
+
+
+if __name__ == "__main__":
+    main()

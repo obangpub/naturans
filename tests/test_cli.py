@@ -1,0 +1,68 @@
+import sys
+
+import numpy as np
+from PIL import Image
+
+from naturans.cli import main
+from naturans.simulation import load_crystal
+
+CONFIG = """
+name = "cli-test"
+
+[vapor]
+rho = 0.64
+
+[kinetics]
+beta = 1.6
+alpha = 0.21
+theta = 0.0205
+kappa = 0.07
+mu = 0.015
+gamma = 0.00005
+
+[noise]
+sigma = 1e-5
+seed = 3
+
+[lattice]
+domain_radius = 60
+stop_radius = 40
+max_steps = 5000
+
+[[changes]]
+step = 300
+beta = 2.2
+"""
+
+
+def _run(monkeypatch, *arguments: str) -> None:
+    monkeypatch.setattr(sys, "argv", ["naturans", *map(str, arguments)])
+    main()
+
+
+def test_grow_then_quicklook(tmp_path, monkeypatch):
+    config_path = tmp_path / "cli.toml"
+    config_path.write_text(CONFIG, encoding="utf-8")
+    crystal_path = tmp_path / "runs" / "cli.npz"
+    _run(monkeypatch, "grow", config_path, "--output", crystal_path)
+    crystal = load_crystal(crystal_path)
+    assert crystal.config.name == "cli-test"
+    assert crystal.config.changes[0].kinetics.beta == 2.2
+    assert crystal.tip_radius == 40
+
+    quicklook_path = tmp_path / "look" / "cli.png"
+    _run(monkeypatch, "quicklook", crystal_path, quicklook_path, "--size", 120)
+    with Image.open(quicklook_path) as quicklook:
+        assert np.asarray(quicklook).shape == (120, 120, 3)
+
+
+def test_explore_around_a_configuration(tmp_path, monkeypatch):
+    config_path = tmp_path / "cli.toml"
+    config_path.write_text(CONFIG.replace("stop_radius = 40", "stop_radius = 20"), encoding="utf-8")
+    gallery = tmp_path / "gallery"
+    _run(monkeypatch, "explore", gallery, "--around", config_path, "--count", 2, "--seed", 5)
+    assert sorted(path.name for path in (gallery / "crystals").iterdir()) == [
+        "cli-test-01.npz",
+        "cli-test.npz",
+    ]
+    assert (gallery / "contact_sheet.png").is_file()
