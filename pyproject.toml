@@ -3,8 +3,8 @@ name = "naturans"
 version = "0.0.1"
 description = "Pattern-forming physics for art and fabrication"
 readme = "README.md"
-license = "BSD-3-Clause"
-license-files = ["LICENSE"]
+license = "BSD-3-Clause AND OFL-1.1"
+license-files = ["LICENSE", "src/naturans/fonts/*-OFL.txt"]
 authors = [{ name = "Joseph J. Thiebes", email = "joseph@thiebes.org" }]
 requires-python = ">=3.12"
 dependencies = [

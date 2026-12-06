@@ -1,4 +1,5 @@
 from dataclasses import replace
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -84,6 +85,15 @@ def test_greek_symbols_and_thin_space_are_covered_by_the_annotation_font():
 def test_missing_glyph_is_reported_instead_of_drawn_as_a_box():
     with pytest.raises(ValueError, match="no glyph"):
         set_text("ρ", DISPLAY)
+
+
+def test_fonts_and_their_licenses_ship_inside_the_package():
+    import naturans
+
+    assert FONT_DIR.parent == Path(naturans.__file__).parent
+    for family in ("CormorantGaramond", "EBGaramond"):
+        for suffix in ("-wght.ttf", "-Italic-wght.ttf", "-OFL.txt"):
+            assert (FONT_DIR / f"{family}{suffix}").is_file()
 
 
 def test_missing_font_file_is_reported():

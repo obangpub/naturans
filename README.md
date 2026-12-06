@@ -17,4 +17,4 @@ uv run naturans quicklook gallery/crystals/fig02-stellar-dendrite.npz look.png
 
 ## License
 
-BSD 3-Clause (see `LICENSE`). The fonts in `assets/fonts`, Cormorant Garamond and EB Garamond, are under the SIL Open Font License 1.1, with the license texts alongside them.
+BSD 3-Clause (see `LICENSE`). The fonts in `src/naturans/fonts`, Cormorant Garamond and EB Garamond, are under the SIL Open Font License 1.1, with the license texts alongside them.

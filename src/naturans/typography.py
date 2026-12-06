@@ -5,13 +5,27 @@ variable font), and FreeType draws the glyphs at subpixel positions.
 """
 
 from dataclasses import dataclass
+from importlib import resources
 from pathlib import Path
 
 import freetype
 import numpy as np
 import uharfbuzz as hb
 
-FONT_DIR = Path(__file__).resolve().parents[2] / "assets" / "fonts"
+
+def _package_font_dir() -> Path:
+    """The fonts shipped in the package, as a directory on disk.
+
+    FreeType and HarfBuzz open fonts by path, so the package has to be installed as files,
+    which is what pip and uv do with a wheel.
+    """
+    font_dir = resources.files("naturans") / "fonts"
+    if not isinstance(font_dir, Path):
+        raise RuntimeError("naturans must be installed as files on disk to load its fonts")
+    return font_dir
+
+
+FONT_DIR = _package_font_dir()
 
 
 @dataclass(frozen=True)

@@ -13,8 +13,9 @@ from naturans.lattice import NEIGHBOR_OFFSETS, rotate_sixty_degrees
 from naturans.published import PUBLISHED_PARAMETER_SETS
 from naturans.render import render_quicklook
 from naturans.simulation import Crystal, grow_crystal, save_crystal
+from naturans.typography import FONT_DIR
 
-LABEL_FONT = Path(__file__).resolve().parents[2] / "assets" / "fonts" / "EBGaramond-wght.ttf"
+LABEL_FONT = FONT_DIR / "EBGaramond-wght.ttf"
 
 # parameters that perturbed_candidates varies, each on a log scale
 _PERTURBED_PARAMETERS = ("rho", "beta", "alpha", "theta", "kappa", "mu", "gamma")
