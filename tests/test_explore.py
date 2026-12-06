@@ -1,4 +1,5 @@
 import json
+import logging
 from dataclasses import replace
 
 import numpy as np
@@ -78,3 +79,26 @@ def test_gallery_index_is_enough_to_regrow_each_candidate(small_config, tmp_path
         regrown = grow_crystal(regrown_config)
         assert np.array_equal(regrown.crystal_mass, saved.crystal_mass)
         assert entry["morphology"]["steps"] == regrown.steps == saved.steps
+
+
+def test_gallery_reports_progress_through_its_callback_and_the_log(
+    small_config, tmp_path, capsys, caplog
+):
+    base = replace(small_config, stop_radius=15, domain_radius=30)
+    candidates = perturbed_candidates(base, count=2, spread=0.1, seed=2)
+    reports = []
+    with caplog.at_level(logging.INFO, logger="naturans.explore"):
+        grow_gallery(candidates, tmp_path / "gallery", thumbnail_size=64, progress=reports.append)
+
+    total = len(candidates)
+    assert [(report.number, report.total) for report in reports] == [
+        (number, total) for number in range(1, total + 1)
+    ]
+    for report, candidate in zip(reports, candidates, strict=True):
+        assert report.config == candidate
+        assert report.morphology == measure_morphology(grow_crystal(candidate))
+        assert report.seconds >= 0.0
+    messages = [record.getMessage() for record in caplog.records]
+    assert len(messages) == total
+    assert messages[0].startswith(f"[1/{total}] {candidates[0].name}:")
+    assert capsys.readouterr().out == ""

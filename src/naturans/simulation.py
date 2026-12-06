@@ -7,6 +7,7 @@ perturbation of the vapor.
 """
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -54,7 +55,11 @@ class Crystal:
         return float((self.vapor + self.boundary_mass + self.crystal_mass)[domain].sum())
 
 
-def grow_crystal(config: GrowthConfig, chunk_steps: int = 2000, progress=None) -> Crystal:
+def grow_crystal(
+    config: GrowthConfig,
+    chunk_steps: int = 2000,
+    progress: Callable[[int, int], None] | None = None,
+) -> Crystal:
     """Grow one crystal from a single frozen site, up to the stop radius or the step limit.
 
     If given, progress(step, tip_radius) is called after each chunk of steps.

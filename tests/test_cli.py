@@ -1,3 +1,4 @@
+import logging
 import sys
 
 import numpy as np
@@ -40,11 +41,17 @@ def _run(monkeypatch, *arguments: str) -> None:
     main()
 
 
-def test_grow_then_quicklook(tmp_path, monkeypatch):
+def test_grow_then_quicklook(tmp_path, monkeypatch, capsys, caplog):
     config_path = tmp_path / "cli.toml"
     config_path.write_text(CONFIG, encoding="utf-8")
     crystal_path = tmp_path / "runs" / "cli.npz"
-    _run(monkeypatch, "grow", config_path, "--output", crystal_path)
+    with caplog.at_level(logging.INFO, logger="naturans"):
+        _run(monkeypatch, "grow", config_path, "--output", crystal_path)
+    # progress goes to the log, and stdout names only the file written
+    assert caplog.records and caplog.records[-1].getMessage().endswith("tip radius 40 sites")
+    assert capsys.readouterr().out.splitlines() == [
+        f"{crystal_path}: {load_crystal(crystal_path).steps} steps, tip radius 40 sites"
+    ]
     crystal = load_crystal(crystal_path)
     assert crystal.config.name == "cli-test"
     assert crystal.config.changes[0].kinetics.beta == 2.2

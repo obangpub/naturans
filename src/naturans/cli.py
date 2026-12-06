@@ -1,6 +1,7 @@
 """Command-line tools for growing crystals, making galleries, and taking quick looks."""
 
 import argparse
+import logging
 from pathlib import Path
 
 from PIL import Image
@@ -9,6 +10,8 @@ from naturans.config import load_candidate_configs, load_growth_config
 from naturans.explore import grow_gallery, perturbed_candidates, published_candidates
 from naturans.render import render_quicklook
 from naturans.simulation import grow_crystal, load_crystal, save_crystal
+
+logger = logging.getLogger(__name__)
 
 
 def main() -> None:
@@ -43,19 +46,21 @@ def main() -> None:
     quicklook.set_defaults(run=_quicklook)
 
     arguments = parser.parse_args()
+    # progress goes to stderr, so stdout carries only the paths of what was written
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
     arguments.run(arguments)
 
 
 def _grow(arguments: argparse.Namespace) -> None:
     config = load_growth_config(arguments.config)
     output = arguments.output or Path("output") / "runs" / f"{config.name}.npz"
-    crystal = grow_crystal(config, progress=_print_progress)
+    crystal = grow_crystal(config, progress=_log_progress)
     save_crystal(crystal, output)
     print(f"{output}: {crystal.steps} steps, tip radius {crystal.tip_radius} sites")
 
 
-def _print_progress(step: int, tip_radius: int) -> None:
-    print(f"step {step}, tip radius {tip_radius} sites", flush=True)
+def _log_progress(step: int, tip_radius: int) -> None:
+    logger.info("step %d, tip radius %d sites", step, tip_radius)
 
 
 def _explore(arguments: argparse.Namespace) -> None:

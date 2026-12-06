@@ -1,7 +1,9 @@
 """Grow sets of candidate crystals and lay them out as a gallery."""
 
 import json
+import logging
 import time
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -16,6 +18,8 @@ from naturans.simulation import Crystal, grow_crystal, save_crystal
 from naturans.typography import FONT_DIR
 
 LABEL_FONT = FONT_DIR / "EBGaramond-wght.ttf"
+
+logger = logging.getLogger(__name__)
 
 # parameters that perturbed_candidates varies, each on a log scale
 _PERTURBED_PARAMETERS = ("rho", "beta", "alpha", "theta", "kappa", "mu", "gamma")
@@ -36,6 +40,20 @@ class Morphology:
     fill_fraction: float
     edge_fraction: float
     asymmetry: float
+
+
+@dataclass(frozen=True)
+class GalleryProgress:
+    """Reported after each candidate in a gallery has grown.
+
+    number counts from 1 up to total, and seconds is the time taken to grow and measure it.
+    """
+
+    number: int
+    total: int
+    config: GrowthConfig
+    morphology: Morphology
+    seconds: float
 
 
 def measure_morphology(crystal: Crystal) -> Morphology:
@@ -99,12 +117,16 @@ def _rounded(value: float) -> float:
 
 
 def grow_gallery(
-    candidates: list[GrowthConfig], gallery_dir: Path, thumbnail_size: int = 420, columns: int = 5
+    candidates: list[GrowthConfig],
+    gallery_dir: Path,
+    thumbnail_size: int = 420,
+    columns: int = 5,
+    progress: Callable[[GalleryProgress], None] | None = None,
 ) -> Path:
     """Grow every candidate and save the crystals, an index, and a labeled contact sheet.
 
     Returns the path of the contact sheet. index.json has the full config of every candidate,
-    so any of them can be regrown.
+    so any of them can be regrown. If given, progress is called after each candidate.
     """
     crystals_dir = gallery_dir / "crystals"
     crystals_dir.mkdir(parents=True, exist_ok=True)
@@ -113,12 +135,20 @@ def grow_gallery(
         start = time.perf_counter()
         crystal = grow_crystal(config)
         morphology = measure_morphology(crystal)
-        elapsed = time.perf_counter() - start
-        print(
-            f"[{number}/{len(candidates)}] {config.name}: {morphology.steps} steps, "
-            f"tip radius {morphology.tip_radius} sites, {elapsed:.0f} s",
-            flush=True,
+        report = GalleryProgress(
+            number, len(candidates), config, morphology, time.perf_counter() - start
         )
+        logger.info(
+            "[%d/%d] %s: %d steps, tip radius %d sites, %.0f s",
+            report.number,
+            report.total,
+            config.name,
+            morphology.steps,
+            morphology.tip_radius,
+            report.seconds,
+        )
+        if progress is not None:
+            progress(report)
         save_crystal(crystal, crystals_dir / f"{config.name}.npz")
         thumbnails.append(render_quicklook(crystal, thumbnail_size))
         labels.append(_candidate_label(config, morphology))
