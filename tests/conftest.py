@@ -3,6 +3,14 @@ import pytest
 from naturans.config import GrowthConfig, Kinetics
 
 
+def pytest_addoption(parser):
+    parser.addoption(
+        "--regenerate-references",
+        action="store_true",
+        help="rewrite the reference crystals and images in tests/reference",
+    )
+
+
 @pytest.fixture
 def small_config() -> GrowthConfig:
     """A small, fast-growing dendrite that runs in well under a second."""
