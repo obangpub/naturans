@@ -6,15 +6,21 @@ lit as if it were thickness, the attachment step sets the hue (gold for the firs
 for the last), and the vapor shows up as a faint halo and contour lines.
 """
 
+import json
 import math
-from dataclasses import dataclass
-from typing import Literal
+import tomllib
+from pathlib import Path
+from typing import Annotated, Any, Literal
 
 import numpy as np
+import tomli_w
+from pydantic import ConfigDict, Field, TypeAdapter, field_validator
+from pydantic.dataclasses import dataclass
 from scipy import ndimage
 
 from naturans.color import linear_rgb, smoothstep
 from naturans.lattice import ROW_HEIGHT, Viewport, resample_to_image
+from naturans.raster import encode_srgb8, srgb_icc_profile
 from naturans.simulation import Crystal
 
 GrowthTimeScale = Literal["fraction_grown", "steps"]
@@ -22,20 +28,33 @@ GrowthTimeScale = Literal["fraction_grown", "steps"]
 # rotation that points a lattice axis (and so a main branch) straight up
 BRANCH_UP = math.pi / 6.0
 
+_SETTINGS = ConfigDict(extra="forbid")
 
-@dataclass(frozen=True)
+HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$", description="sRGB hex color")]
+Fraction = Annotated[float, Field(ge=0.0, le=1.0)]
+Direction = Annotated[
+    tuple[float, float, float],
+    Field(description="direction toward the light: x right, y down, z toward the viewer"),
+]
+
+
+@dataclass(frozen=True, config=_SETTINGS)
 class Scene:
-    """Where the crystal sits on a square canvas.
+    """Where the crystal sits on a square canvas."""
 
-    crystal_diameter is the tip-to-tip size as a fraction of the canvas width. center_x and
-    center_y are the crystal center as fractions of the canvas, from the top left.
-    """
-
-    canvas_size: int
-    crystal_diameter: float = 0.62
-    center_x: float = 0.5
-    center_y: float = 0.5
-    rotation: float = BRANCH_UP
+    canvas_size: Annotated[int, Field(gt=1, description="canvas side, in pixels")] = 2048
+    crystal_diameter: Annotated[
+        float, Field(gt=0.0, description="tip-to-tip size as a fraction of the canvas width")
+    ] = 0.62
+    center_x: Annotated[
+        float, Field(description="crystal center as a fraction of the width, from the left")
+    ] = 0.5
+    center_y: Annotated[
+        float, Field(description="crystal center as a fraction of the height, from the top")
+    ] = 0.5
+    rotation: Annotated[
+        float, Field(description="rotation in radians; the default points a branch straight up")
+    ] = BRANCH_UP
 
     def viewport(self, crystal: Crystal) -> Viewport:
         return Viewport(
@@ -47,82 +66,184 @@ class Scene:
         )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, config=_SETTINGS)
 class RenderStyle:
-    """Artistic settings. Lengths are in lattice sites unless noted, and colors are sRGB hex.
+    """Artistic settings. Lengths are in lattice sites unless a description says otherwise."""
 
-    Ice surface
-        surface_smoothing: Gaussian sigma applied to the lattice fields before shading
-        edge_softness: width of the antialiased outline, in pixels
-        relief: gain from thickness gradient to surface slope
-        lens_strength: how strongly surface curvature brightens or darkens (shadowgraph)
-        body_opacity: how much thin and thick ice hide the background
-        interior_scale: distance from an edge past which a plate counts as interior
-        interior_clarity: how much darker and clearer the middle of a broad plate is
-        scatter_slope: slope at which dark-field scattering levels off
-    Lights (direction toward the light: x right, y down, z toward the viewer)
-        key_*: cool main light. key_floor is how much of it reaches slopes facing away
-        rim_*: warm, low light from the other side
-    Growth time
-        age_colors: hues from the first ice to the last, evenly spaced in growth time
-            (an empty tuple turns this off)
-        age_saturation: how far the hue replaces the neutral key light color
-        age_scale: "fraction_grown" or "steps" (see growth_time)
-    Vapor field
-        halo_strength: brightness of the halo where vapor is depleted
-        isoline_depletion_range: depletion (1 - vapor / far-field vapor) of the innermost and
-            outermost contour lines
-        isoline_ratio: depletion ratio between neighboring contour lines
-        isoline_width: line width as a fraction of the canvas width
-        isoline_fade: exponent for how fast the lines fade outward
+    # ice surface
+    surface_smoothing: Annotated[
+        float, Field(ge=0.0, description="Gaussian sigma applied to the fields before shading")
+    ] = 0.5
+    edge_softness: Annotated[
+        float, Field(gt=0.0, description="width of the antialiased outline, in pixels")
+    ] = 1.4
+    relief: Annotated[
+        float, Field(ge=0.0, description="gain from thickness gradient to surface slope")
+    ] = 1.5
+    lens_strength: Annotated[
+        float,
+        Field(ge=0.0, description="how strongly surface curvature brightens or darkens"),
+    ] = 1.2
+
+    ice_thin_color: HexColor = "#2a66b0"
+    ice_thick_color: HexColor = "#cfe4ff"
+    body_brightness: Annotated[float, Field(ge=0.0, description="brightness of the ice body")] = (
+        0.22
+    )
+    body_opacity: Annotated[
+        tuple[Fraction, Fraction],
+        Field(description="how much thin and thick ice hide the background"),
+    ] = (0.25, 0.85)
+    interior_scale: Annotated[
+        float,
+        Field(gt=0.0, description="distance from an edge past which a plate counts as interior"),
+    ] = 2.0
+    interior_clarity: Annotated[
+        Fraction, Field(description="how much darker and clearer the middle of a broad plate is")
+    ] = 0.6
+
+    # lights
+    scatter_slope: Annotated[
+        float, Field(gt=0.0, description="slope at which dark-field scattering levels off")
+    ] = 0.5
+    key_direction: Direction = (-0.45, -0.55, 0.70)
+    key_color: HexColor = "#eef5ff"
+    key_strength: Annotated[float, Field(ge=0.0, description="strength of the cool main light")] = (
+        1.0
+    )
+    key_floor: Annotated[
+        Fraction, Field(description="how much key light reaches slopes facing away from it")
+    ] = 0.2
+    key_specular: Annotated[float, Field(ge=0.0, description="strength of the highlight")] = 0.8
+    specular_sharpness: Annotated[float, Field(gt=0.0, description="exponent of the highlight")] = (
+        30.0
+    )
+
+    rim_direction: Direction = (0.62, 0.58, 0.30)
+    rim_color: HexColor = "#f2c57a"
+    rim_strength: Annotated[
+        float, Field(ge=0.0, description="strength of the warm, low light from the other side")
+    ] = 0.3
+
+    # growth time
+    age_colors: Annotated[
+        tuple[HexColor, ...],
+        Field(
+            description="hues from the first ice to the last, evenly spaced in growth time "
+            "(empty turns the tint off)"
+        ),
+    ] = ("#f2bd62", "#f0cf96", "#e9e4da", "#cddcf0", "#a3c6f5")
+    age_saturation: Annotated[
+        Fraction, Field(description="how far the hue replaces the neutral key light color")
+    ] = 0.85
+    age_scale: Annotated[
+        GrowthTimeScale, Field(description='"fraction_grown" or "steps" (see growth_time)')
+    ] = "fraction_grown"
+
+    background_center_color: HexColor = "#0c1836"
+    background_edge_color: HexColor = "#02040b"
+    background_falloff: Annotated[
+        float,
+        Field(
+            gt=0.0,
+            description="distance from the center, as a fraction of the canvas, "
+            "at which the background reaches its edge color",
+        ),
+    ] = 0.75
+
+    # vapor field
+    halo_color: HexColor = "#2a62a8"
+    halo_strength: Annotated[
+        float, Field(ge=0.0, description="brightness of the halo where vapor is depleted")
+    ] = 0.10
+    halo_power: Annotated[float, Field(gt=0.0, description="exponent of the halo falloff")] = 1.6
+
+    isoline_color: HexColor = "#b8c6dc"
+    isoline_depletion_range: Annotated[
+        tuple[float, float],
+        Field(
+            description="depletion (1 - vapor / far-field vapor) of the innermost and outermost "
+            "contour lines"
+        ),
+    ] = (0.38, 0.003)
+    isoline_ratio: Annotated[
+        float,
+        Field(gt=0.0, lt=1.0, description="depletion ratio between neighboring contour lines"),
+    ] = 0.56
+    isoline_width: Annotated[
+        float, Field(ge=0.0, description="line width as a fraction of the canvas width")
+    ] = 0.0004
+    isoline_opacity: Annotated[Fraction, Field(description="opacity of the contour lines")] = 0.45
+    isoline_fade: Annotated[
+        float, Field(ge=0.0, description="exponent for how fast the lines fade outward")
+    ] = 0.9
+
+    # finishing
+    bloom_radius: Annotated[
+        float, Field(gt=0.0, description="bloom radius as a fraction of the canvas width")
+    ] = 0.004
+    bloom_strength: Annotated[float, Field(ge=0.0, description="strength of the bloom")] = 0.06
+    exposure: Annotated[float, Field(gt=0.0, description="overall brightness factor")] = 1.0
+
+    @field_validator("key_direction", "rim_direction")
+    @classmethod
+    def _nonzero_direction(cls, direction: tuple[float, float, float]):
+        if math.hypot(direction[0], direction[1]) == 0.0:
+            raise ValueError("a light direction needs a component in the image plane")
+        return direction
+
+    @field_validator("isoline_depletion_range")
+    @classmethod
+    def _decreasing_depletion(cls, depletion_range: tuple[float, float]):
+        most, least = depletion_range
+        if not 1.0 >= most > least > 0.0:
+            raise ValueError("expected 1 >= innermost depletion > outermost depletion > 0")
+        return depletion_range
+
+
+@dataclass(frozen=True, config=_SETTINGS)
+class RenderSettings:
+    """Everything that decides a rendered image of a given crystal.
+
+    A settings file holds [scene] and [style] tables and an optional dither_seed. Entries left
+    out take their default values; save_render_settings writes every value.
     """
 
-    surface_smoothing: float = 0.5
-    edge_softness: float = 1.4
-    relief: float = 1.5
-    lens_strength: float = 1.2
+    scene: Scene = Field(default_factory=Scene)
+    style: RenderStyle = Field(default_factory=RenderStyle)
+    dither_seed: Annotated[
+        int, Field(ge=0, description="seed of the dither applied when exporting to 8 bits")
+    ] = 0
 
-    ice_thin_color: str = "#2a66b0"
-    ice_thick_color: str = "#cfe4ff"
-    body_brightness: float = 0.22
-    body_opacity: tuple[float, float] = (0.25, 0.85)
-    interior_scale: float = 2.0
-    interior_clarity: float = 0.6
 
-    scatter_slope: float = 0.5
-    key_direction: tuple[float, float, float] = (-0.45, -0.55, 0.70)
-    key_color: str = "#eef5ff"
-    key_strength: float = 1.0
-    key_floor: float = 0.2
-    key_specular: float = 0.8
-    specular_sharpness: float = 30.0
+_SETTINGS_ADAPTER = TypeAdapter(RenderSettings)
 
-    rim_direction: tuple[float, float, float] = (0.62, 0.58, 0.30)
-    rim_color: str = "#f2c57a"
-    rim_strength: float = 0.3
 
-    age_colors: tuple[str, ...] = ("#f2bd62", "#f0cf96", "#e9e4da", "#cddcf0", "#a3c6f5")
-    age_saturation: float = 0.85
-    age_scale: GrowthTimeScale = "fraction_grown"
+def render_settings_from_dict(document: dict[str, Any]) -> RenderSettings:
+    """Validate a settings document, rejecting unknown keys and values of the wrong type."""
+    # strict validation of the JSON form accepts arrays for tuples and integers for floats,
+    # but not strings for numbers
+    return _SETTINGS_ADAPTER.validate_json(json.dumps(document), strict=True)
 
-    background_center_color: str = "#0c1836"
-    background_edge_color: str = "#02040b"
-    background_falloff: float = 0.75
 
-    halo_color: str = "#2a62a8"
-    halo_strength: float = 0.10
-    halo_power: float = 1.6
+def render_settings_to_dict(settings: RenderSettings) -> dict[str, Any]:
+    return _SETTINGS_ADAPTER.dump_python(settings, mode="json")
 
-    isoline_color: str = "#b8c6dc"
-    isoline_depletion_range: tuple[float, float] = (0.38, 0.003)
-    isoline_ratio: float = 0.56
-    isoline_width: float = 0.0004
-    isoline_opacity: float = 0.45
-    isoline_fade: float = 0.9
 
-    bloom_radius: float = 0.004
-    bloom_strength: float = 0.06
-    exposure: float = 1.0
+def load_render_settings(path: Path) -> RenderSettings:
+    with path.open("rb") as file:
+        return render_settings_from_dict(tomllib.load(file))
+
+
+def save_render_settings(settings: RenderSettings, path: Path) -> None:
+    """Write every setting, so the file does not depend on the defaults in the code."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(tomli_w.dumps(render_settings_to_dict(settings)), encoding="utf-8")
+
+
+def render_settings_schema() -> dict[str, Any]:
+    """JSON Schema of a settings document, with each entry's description and range."""
+    return _SETTINGS_ADAPTER.json_schema()
 
 
 def render_scene(crystal: Crystal, scene: Scene, style: RenderStyle) -> np.ndarray:
@@ -137,6 +258,14 @@ def render_scene(crystal: Crystal, scene: Scene, style: RenderStyle) -> np.ndarr
     _add_bloom(image, scene, style)
     image *= style.exposure
     return _soft_clip(image)
+
+
+def save_render(crystal: Crystal, settings: RenderSettings, path: Path) -> None:
+    """Render the crystal and save it as an 8-bit sRGB PNG with an embedded ICC profile."""
+    linear = render_scene(crystal, settings.scene, settings.style)
+    image = encode_srgb8(linear, settings.dither_seed)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    image.save(path, icc_profile=srgb_icc_profile())
 
 
 def _background(scene: Scene, style: RenderStyle) -> np.ndarray:

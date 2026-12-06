@@ -5,6 +5,7 @@ import numpy as np
 from PIL import Image
 
 from naturans.cli import main
+from naturans.render import RenderSettings, load_render_settings
 from naturans.simulation import load_crystal
 
 CONFIG = """
@@ -73,3 +74,21 @@ def test_explore_around_a_configuration(tmp_path, monkeypatch):
         "cli-test.npz",
     ]
     assert (gallery / "contact_sheet.png").is_file()
+
+
+def test_settings_then_render(tmp_path, monkeypatch, capsys):
+    config_path = tmp_path / "cli.toml"
+    config_path.write_text(CONFIG.replace("stop_radius = 40", "stop_radius = 20"), encoding="utf-8")
+    crystal_path = tmp_path / "cli.npz"
+    _run(monkeypatch, "grow", config_path, "--output", crystal_path)
+
+    settings_path = tmp_path / "look.toml"
+    _run(monkeypatch, "settings", settings_path)
+    assert load_render_settings(settings_path) == RenderSettings()
+
+    image_path = tmp_path / "render" / "cli.png"
+    capsys.readouterr()
+    _run(monkeypatch, "render", crystal_path, image_path, "--settings", settings_path, "--size", 96)
+    assert capsys.readouterr().out.splitlines() == [str(image_path)]
+    with Image.open(image_path) as image:
+        assert image.size == (96, 96)

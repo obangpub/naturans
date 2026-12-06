@@ -2,13 +2,20 @@
 
 import argparse
 import logging
+from dataclasses import replace
 from pathlib import Path
 
 from PIL import Image
 
 from naturans.config import load_candidate_configs, load_growth_config
 from naturans.explore import grow_gallery, perturbed_candidates, published_candidates
-from naturans.render import render_quicklook
+from naturans.render import (
+    RenderSettings,
+    load_render_settings,
+    render_quicklook,
+    save_render,
+    save_render_settings,
+)
 from naturans.simulation import grow_crystal, load_crystal, save_crystal
 
 logger = logging.getLogger(__name__)
@@ -44,6 +51,19 @@ def main() -> None:
     quicklook.add_argument("image", type=Path)
     quicklook.add_argument("--size", type=int, default=1200, help="image side in pixels")
     quicklook.set_defaults(run=_quicklook)
+
+    render = commands.add_parser("render", help="render a grown crystal as a PNG image")
+    render.add_argument("crystal", type=Path)
+    render.add_argument("image", type=Path)
+    render.add_argument("--settings", type=Path, help="render settings file (default: defaults)")
+    render.add_argument("--size", type=int, help="canvas side in pixels, overriding the settings")
+    render.set_defaults(run=_render)
+
+    settings = commands.add_parser(
+        "settings", help="write the default render settings, every entry, to a file"
+    )
+    settings.add_argument("output", type=Path)
+    settings.set_defaults(run=_write_settings)
 
     arguments = parser.parse_args()
     # progress goes to stderr, so stdout carries only the paths of what was written
@@ -81,6 +101,19 @@ def _quicklook(arguments: argparse.Namespace) -> None:
     crystal = load_crystal(arguments.crystal)
     arguments.image.parent.mkdir(parents=True, exist_ok=True)
     Image.fromarray(render_quicklook(crystal, arguments.size)).save(arguments.image)
+
+
+def _render(arguments: argparse.Namespace) -> None:
+    settings = load_render_settings(arguments.settings) if arguments.settings else RenderSettings()
+    if arguments.size is not None:
+        settings = replace(settings, scene=replace(settings.scene, canvas_size=arguments.size))
+    save_render(load_crystal(arguments.crystal), settings, arguments.image)
+    print(arguments.image)
+
+
+def _write_settings(arguments: argparse.Namespace) -> None:
+    save_render_settings(RenderSettings(), arguments.output)
+    print(arguments.output)
 
 
 if __name__ == "__main__":

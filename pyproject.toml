@@ -12,7 +12,9 @@ dependencies = [
     "numba>=0.61",
     "numpy>=2.0",
     "pillow>=11.0",
+    "pydantic>=2.14.4",
     "scipy>=1.14",
+    "tomli-w>=1.2.0",
     "uharfbuzz>=0.57.0",
 ]
 
