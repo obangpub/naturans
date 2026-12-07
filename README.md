@@ -13,6 +13,9 @@ uv sync
 uv run pytest
 uv run naturans explore gallery --published --stop-radius 120
 uv run naturans quicklook gallery/crystals/fig02-stellar-dendrite.npz look.png
+uv run naturans settings look.toml        # every render setting, ready to edit
+uv run naturans render gallery/crystals/fig02-stellar-dendrite.npz crystal.png --settings look.toml
+uv run naturans provenance crystal.png     # the record embedded in the image
 ```
 
 ## License

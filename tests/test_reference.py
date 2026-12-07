@@ -20,9 +20,10 @@ import pytest
 from PIL import Image
 
 from naturans.config import GrowthConfig
+from naturans.look import RenderSettings
 from naturans.published import PUBLISHED_PARAMETER_SETS
 from naturans.raster import encode_srgb8
-from naturans.render import RenderStyle, Scene, render_scene
+from naturans.render import render_image
 from naturans.simulation import Crystal, crystal_result, grow_crystal, load_crystal, save_crystal
 
 REFERENCE_DIR = Path(__file__).parent / "reference"
@@ -41,8 +42,8 @@ def fixture_config(label: str) -> GrowthConfig:
 
 
 def render_reference_image(crystal: Crystal) -> np.ndarray:
-    """The default scene and style at RENDER_SIZE, exported as 8-bit sRGB."""
-    linear = render_scene(crystal_result(crystal), Scene(canvas_size=RENDER_SIZE), RenderStyle())
+    """The default look at RENDER_SIZE, exported as 8-bit sRGB."""
+    linear = render_image(crystal_result(crystal), RenderSettings(size=RENDER_SIZE))
     return np.asarray(encode_srgb8(linear, DITHER_SEED))
 
 

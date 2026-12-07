@@ -4,15 +4,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from naturans.look import Output, RenderSettings, render_settings_to_dict
 from naturans.provenance import arrays_hash, content_hash, software_versions
-from naturans.render import (
-    RenderSettings,
-    Scene,
-    read_png_provenance,
-    read_png_recipe,
-    render_settings_to_dict,
-    save_render,
-)
+from naturans.render import read_png_provenance, read_png_recipe, save_render
 from naturans.results import result_hash
 from naturans.simulation import (
     MODEL_ID,
@@ -93,7 +87,7 @@ def test_result_hash_identifies_the_grown_crystal(crystal):
 
 
 def test_render_embeds_its_recipe_and_provenance(crystal, tmp_path):
-    settings = RenderSettings(scene=Scene(canvas_size=96), dither_seed=2)
+    settings = RenderSettings(size=96, output=Output(dither_seed=2))
     path = tmp_path / "crystal.png"
     result = crystal_result(crystal)
     save_render(result, settings, path)
@@ -112,7 +106,7 @@ def test_render_embeds_its_recipe_and_provenance(crystal, tmp_path):
 
 def test_embedded_recipe_remakes_the_same_file(crystal, tmp_path):
     first = tmp_path / "first.png"
-    save_render(crystal_result(crystal), RenderSettings(scene=Scene(canvas_size=96)), first)
+    save_render(crystal_result(crystal), RenderSettings(size=96), first)
 
     config, settings = read_png_recipe(first)
     second = tmp_path / "second.png"

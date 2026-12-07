@@ -5,7 +5,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from naturans.render import RenderStyle, Scene, render_quicklook, render_scene
+from naturans.look import RenderSettings
+from naturans.render import render_image, render_quicklook
 from naturans.results import (
     FieldResult,
     MissingRoleError,
@@ -60,8 +61,8 @@ def test_snow_crystal_binds_the_four_roles_to_its_fields(result):
 
 def test_renderer_reads_roles_not_field_names(result):
     renamed = _renamed(result)
-    scene, style = Scene(canvas_size=96), RenderStyle()
-    assert np.array_equal(render_scene(renamed, scene, style), render_scene(result, scene, style))
+    settings = RenderSettings(size=96)
+    assert np.array_equal(render_image(renamed, settings), render_image(result, settings))
     assert np.array_equal(render_quicklook(renamed, 64), render_quicklook(result, 64))
 
 
@@ -71,7 +72,7 @@ def test_missing_role_is_reported_by_name(result):
     )
     assert not without_environment.has_role("environment")
     with pytest.raises(MissingRoleError, match="'environment' role"):
-        render_scene(without_environment, Scene(canvas_size=64), RenderStyle())
+        render_image(without_environment, RenderSettings(size=64))
 
 
 @pytest.mark.parametrize(

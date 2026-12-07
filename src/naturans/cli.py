@@ -10,14 +10,8 @@ from PIL import Image
 
 from naturans.config import load_candidate_configs, load_growth_config
 from naturans.explore import grow_gallery, perturbed_candidates, published_candidates
-from naturans.render import (
-    RenderSettings,
-    load_render_settings,
-    read_png_provenance,
-    render_quicklook,
-    save_render,
-    save_render_settings,
-)
+from naturans.look import RenderSettings, load_render_settings, save_render_settings
+from naturans.render import read_png_provenance, render_quicklook, save_render
 from naturans.results import load_result, save_result
 from naturans.simulation import crystal_result, grow_crystal
 
@@ -115,7 +109,7 @@ def _quicklook(arguments: argparse.Namespace) -> None:
 def _render(arguments: argparse.Namespace) -> None:
     settings = load_render_settings(arguments.settings) if arguments.settings else RenderSettings()
     if arguments.size is not None:
-        settings = replace(settings, scene=replace(settings.scene, canvas_size=arguments.size))
+        settings = replace(settings, size=arguments.size)
     save_render(load_result(arguments.result), settings, arguments.image)
     print(arguments.image)
 

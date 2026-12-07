@@ -4,7 +4,17 @@ import numpy as np
 import pytest
 
 from naturans.color import linear_rgb, linear_to_srgb, smoothstep, srgb_to_linear
-from naturans.render import RenderStyle, Scene, render_quicklook, render_scene
+from naturans.look import (
+    ColorBy,
+    ContoursLayer,
+    GlowLayer,
+    MaterialLayer,
+    Post,
+    RenderSettings,
+    View,
+)
+from naturans.render import render_image, render_quicklook
+from naturans.results import MissingRoleError
 from naturans.simulation import crystal_result, grow_crystal
 
 
@@ -42,33 +52,40 @@ def test_color_conversions_round_trip_and_hex_parsing():
     assert smoothstep(0.0, 1.0, np.array([-1.0, 0.5, 2.0])).tolist() == [0.0, 0.5, 1.0]
 
 
-def test_scene_is_a_finite_linear_rgb_image_in_range(crystal):
-    image = render_scene(crystal, Scene(canvas_size=240), RenderStyle())
+def _settings(size: int, layers=None, bloom: bool = True, **view) -> RenderSettings:
+    settings = RenderSettings(size=size, view=View(**view))
+    if layers is not None:
+        settings = replace(settings, layers=layers)
+    if not bloom:
+        settings = replace(settings, post=Post(bloom_strength=0.0))
+    return settings
+
+
+def test_render_is_a_finite_linear_rgb_image_in_range(crystal):
+    image = render_image(crystal, _settings(240))
     assert image.shape == (240, 240, 3) and image.dtype == np.float32
     assert np.isfinite(image).all()
     assert image.min() >= 0.0 and image.max() <= 1.0
 
 
 def test_rendering_is_deterministic(crystal):
-    scene, style = Scene(canvas_size=200), RenderStyle()
-    assert np.array_equal(render_scene(crystal, scene, style), render_scene(crystal, scene, style))
+    settings = _settings(200)
+    assert np.array_equal(render_image(crystal, settings), render_image(crystal, settings))
 
 
-def test_crystal_is_brighter_than_its_surroundings_and_follows_the_scene_placement(crystal):
+def test_crystal_is_brighter_than_its_surroundings_and_follows_the_view(crystal):
     size = 240
-    for center_x, center_y in ((0.5, 0.5), (0.35, 0.6)):
-        scene = Scene(canvas_size=size, crystal_diameter=0.5, center_x=center_x, center_y=center_y)
-        luminance = render_scene(crystal, scene, RenderStyle()).mean(axis=2)
-        on_crystal = _disk(size, center_x, center_y, 0.08)
-        far_away = ~_disk(size, center_x, center_y, 0.34)
+    for center in ((0.5, 0.5), (0.35, 0.6)):
+        luminance = render_image(crystal, _settings(size, diameter=0.5, center=center)).mean(axis=2)
+        on_crystal = _disk(size, *center, 0.08)
+        far_away = ~_disk(size, *center, 0.34)
         assert luminance[on_crystal].mean() > 5.0 * luminance[far_away].mean()
 
 
-def test_crystal_diameter_sets_the_tip_to_tip_extent(crystal):
+def test_view_diameter_sets_the_tip_to_tip_extent(crystal):
     size, diameter = 400, 0.5
-    scene = Scene(canvas_size=size, crystal_diameter=diameter)
-    plain = replace(RenderStyle(), isoline_opacity=0.0, halo_strength=0.0, bloom_strength=0.0)
-    luminance = render_scene(crystal, scene, plain).mean(axis=2)
+    settings = _settings(size, layers=(MaterialLayer(),), bloom=False, diameter=diameter)
+    luminance = render_image(crystal, settings).mean(axis=2)
     background = luminance[0, size // 2]
     lit_rows = np.flatnonzero(
         luminance[:, size // 2 - 2 : size // 2 + 3].max(axis=1) > 4.0 * background
@@ -76,25 +93,56 @@ def test_crystal_diameter_sets_the_tip_to_tip_extent(crystal):
     assert lit_rows[-1] - lit_rows[0] == pytest.approx(diameter * size, abs=0.03 * size)
 
 
-def test_vapor_layers_only_touch_the_background(crystal):
-    scene = Scene(canvas_size=300, crystal_diameter=0.4)
-    with_vapor = replace(RenderStyle(), bloom_strength=0.0)
-    without_vapor = replace(with_vapor, isoline_opacity=0.0, halo_strength=0.0)
+def test_environment_layers_before_the_material_only_touch_the_background(crystal):
+    with_environment = _settings(300, bloom=False, diameter=0.4)
+    without_environment = replace(with_environment, layers=(MaterialLayer(),))
     difference = np.abs(
-        render_scene(crystal, scene, with_vapor) - render_scene(crystal, scene, without_vapor)
+        render_image(crystal, with_environment) - render_image(crystal, without_environment)
     ).max(axis=2)
     assert difference.max() > 0.01
-    # the contours and halo surround the crystal, and the far corners are past the faded field
+    # the contours and glow surround the crystal, and the far corners are past the faded field
     assert difference[:8, :8].max() < 1e-4
     ring = _disk(300, 0.5, 0.5, 0.33) & ~_disk(300, 0.5, 0.5, 0.21)
     assert difference[ring].max() > 0.01
+    # hidden under the middle of the crystal
+    assert difference[_disk(300, 0.5, 0.5, 0.02)].max() < 1e-6
+
+
+def test_glow_after_the_material_shows_over_the_crystal(crystal):
+    behind = _settings(240, layers=(GlowLayer(strength=0.3), MaterialLayer()), bloom=False)
+    in_front = replace(behind, layers=(MaterialLayer(), GlowLayer(strength=0.3)))
+    material_only = replace(behind, layers=(MaterialLayer(),))
+    middle = _disk(240, 0.5, 0.5, 0.02)
+    reference = render_image(crystal, material_only)
+    assert np.abs(render_image(crystal, behind) - reference)[middle].max() < 1e-6
+    assert (render_image(crystal, in_front) - reference)[middle].max() > 1e-3
+
+
+def test_a_look_without_layers_is_the_background_alone(crystal):
+    image = render_image(crystal, _settings(64, layers=(), bloom=False))
+    assert (image[32, 32] > image[0, 0]).all()
+    # a radial gradient centered on the canvas, with nothing drawn over it
+    assert np.allclose(image, image[::-1, ::-1], atol=1e-6)
+    assert np.allclose(image, image.transpose(1, 0, 2), atol=1e-6)
+
+
+def test_layers_need_only_the_roles_they_use(crystal):
+    no_environment = replace(
+        crystal, roles={role: name for role, name in crystal.roles.items() if role != "environment"}
+    )
+    material_only = _settings(96, layers=(MaterialLayer(),))
+    assert np.array_equal(
+        render_image(no_environment, material_only), render_image(crystal, material_only)
+    )
+    with pytest.raises(MissingRoleError, match="environment"):
+        render_image(no_environment, _settings(96, layers=(ContoursLayer(), MaterialLayer())))
 
 
 def test_warm_rim_light_adds_red_more_than_blue(crystal):
-    scene = Scene(canvas_size=240)
-    base = replace(RenderStyle(), isoline_opacity=0.0, bloom_strength=0.0)
-    lit = render_scene(crystal, scene, base)
-    unlit = render_scene(crystal, scene, replace(base, rim_strength=0.0))
+    lit = render_image(crystal, _settings(240, layers=(MaterialLayer(),), bloom=False))
+    unlit = render_image(
+        crystal, _settings(240, layers=(MaterialLayer(rim_strength=0.0),), bloom=False)
+    )
     added = (lit - unlit).sum(axis=(0, 1))
     assert added[0] > added[2] > 0.0
 
@@ -131,10 +179,10 @@ def test_fraction_grown_scale_is_spread_evenly_over_the_sites(crystal):
 
 def test_first_ice_is_warmer_than_the_last(crystal):
     size = 300
-    scene = Scene(canvas_size=size, crystal_diameter=0.8)
-    plain = replace(RenderStyle(), isoline_opacity=0.0, halo_strength=0.0, bloom_strength=0.0)
-    image = render_scene(crystal, scene, plain)
-    neutral = render_scene(crystal, scene, replace(plain, age_colors=()))
+    tinted = _settings(size, layers=(MaterialLayer(),), bloom=False, diameter=0.8)
+    neutral_layer = MaterialLayer(color_by=ColorBy(colors=()))
+    image = render_image(crystal, tinted)
+    neutral = render_image(crystal, replace(tinted, layers=(neutral_layer,)))
     center = _disk(size, 0.5, 0.5, 0.08)
     outer = _disk(size, 0.5, 0.5, 0.40) & ~_disk(size, 0.5, 0.5, 0.30)
     warmth = lambda picture, region: picture[region][:, 0].sum() / picture[region][:, 2].sum()  # noqa: E731

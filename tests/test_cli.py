@@ -6,7 +6,7 @@ import numpy as np
 from PIL import Image
 
 from naturans.cli import main
-from naturans.render import RenderSettings, load_render_settings
+from naturans.look import RenderSettings, load_render_settings
 from naturans.results import load_result
 
 CONFIG = """
