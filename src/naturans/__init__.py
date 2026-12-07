@@ -1,6 +1,7 @@
 """Pattern-forming physics for art and fabrication."""
 
-from naturans.api import Rendering, Specimen, explore, grow, load, provenance
+from naturans.api import Rendering, Specimen, Sweep, explore, grow, load, provenance, sweep
+from naturans.descriptors import Descriptors, describe
 from naturans.look import (
     RenderSettings,
     get_look,
@@ -14,10 +15,13 @@ from naturans.recipe import Recipe, load_recipe, save_recipe
 
 __all__ = [
     "Preset",
+    "Descriptors",
     "Recipe",
     "RenderSettings",
     "Rendering",
     "Specimen",
+    "Sweep",
+    "describe",
     "explore",
     "get_look",
     "get_preset",
@@ -31,4 +35,5 @@ __all__ = [
     "provenance",
     "save_recipe",
     "save_render_settings",
+    "sweep",
 ]

@@ -29,6 +29,8 @@ flake = nat.grow("lace", seed=3)          # a preset id, a recipe file, or a Rec
 flake.render(size=2048).save("lace.png")  # the image carries its recipe and provenance
 again = nat.load("lace.png")              # grows the same crystal again from the image
 gallery = nat.explore("fern-star", count=12, seed=1)
+swept = nat.sweep("fern-star", {"beta": [1.3, 1.5, 1.7]})
+nat.describe(flake.result)                # fill, faceting, branch widths, ...
 ```
 
 ## License

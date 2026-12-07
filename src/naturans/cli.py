@@ -6,11 +6,17 @@ import logging
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
 from PIL import Image
 
-from naturans.api import as_recipe, with_changes
+from naturans.api import as_recipe, sweep, with_changes
 from naturans.cache import cache_info, clear_cache, grow_result
-from naturans.explore import grow_gallery, perturbed_candidates, preset_candidates
+from naturans.explore import (
+    grow_gallery,
+    perturbed_candidates,
+    preset_candidates,
+    write_specimen_gallery,
+)
 from naturans.look import get_look, load_render_settings, looks, save_render_settings
 from naturans.presets import get_preset, presets
 from naturans.recipe import growth_config, load_recipe, load_recipe_list, save_recipe
@@ -45,6 +51,19 @@ def main() -> None:
     explore.add_argument("--max-steps", type=int, default=60000, help="for --presets")
     explore.add_argument("--columns", type=int, default=5)
     explore.set_defaults(run=_explore)
+
+    sweep = commands.add_parser("sweep", help="grow a design over values of one or two parameters")
+    sweep.add_argument("source", help="preset id, or recipe file (.toml or .json)")
+    sweep.add_argument("gallery_dir", type=Path)
+    sweep.add_argument(
+        "--vary",
+        action="append",
+        required=True,
+        metavar="NAME=VALUES",
+        help="a parameter and its values, as 1.4,1.6,1.8 or start:stop:count; give once or twice",
+    )
+    sweep.add_argument("--stop-radius", type=int, help="grow to this tip radius instead")
+    sweep.set_defaults(run=_sweep)
 
     quicklook = commands.add_parser("quicklook", help="diagnostic picture of a grown crystal")
     quicklook.add_argument("result", type=Path, help="result or crystal file")
@@ -170,6 +189,29 @@ def _list_looks(arguments: argparse.Namespace) -> None:
     for name, settings in looks().items():
         kinds = ", ".join(layer.kind for layer in settings.layers)
         print(f"{name:16}  layers: {kinds}")
+
+
+def _sweep(arguments: argparse.Namespace) -> None:
+    values = dict(_parse_vary(item) for item in arguments.vary)
+    result = sweep(
+        arguments.source,
+        values,
+        stop_radius=arguments.stop_radius,
+        progress=lambda number, total, item: logger.info("[%d/%d] %s", number, total, item.name),
+    )
+    columns = len(result.values[-1])
+    print(write_specimen_gallery(result.specimens, arguments.gallery_dir, columns, result.names))
+
+
+def _parse_vary(item: str) -> tuple[str, list[float]]:
+    """NAME=1.4,1.6,1.8 or NAME=start:stop:count into the name and its values."""
+    name, _, text = item.partition("=")
+    if not text:
+        raise SystemExit(f"--vary {item}: expected NAME=VALUES")
+    if ":" in text:
+        start, stop, count = text.split(":")
+        return name, [float(value) for value in np.linspace(float(start), float(stop), int(count))]
+    return name, [float(value) for value in text.split(",")]
 
 
 if __name__ == "__main__":

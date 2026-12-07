@@ -165,3 +165,31 @@ def test_looks_are_listed_written_and_used_by_name(tmp_path, monkeypatch, capsys
     from naturans.render import read_image_recipe
 
     assert read_image_recipe(image_path).render.layers == get_look("paper-cut").layers
+
+
+def test_sweep_writes_a_grid_gallery(tmp_path, monkeypatch, capsys):
+    gallery = tmp_path / "sweep"
+    _run(
+        monkeypatch,
+        "sweep",
+        "fern-star",
+        gallery,
+        "--vary",
+        "beta=1.3:1.5:2",
+        "--vary",
+        "mu=0.03,0.06",
+        "--stop-radius",
+        25,
+    )
+    assert capsys.readouterr().out.strip() == str(gallery / "contact_sheet.png")
+    index = json.loads((gallery / "index.json").read_text(encoding="utf-8"))
+    names = [entry["recipe"]["name"] for entry in index]
+    assert names == [
+        "fern-star-beta1.3-mu0.03",
+        "fern-star-beta1.3-mu0.06",
+        "fern-star-beta1.5-mu0.03",
+        "fern-star-beta1.5-mu0.06",
+    ]
+    assert sorted(path.name for path in (gallery / "results").iterdir()) == sorted(
+        f"{name}.npz" for name in names
+    )

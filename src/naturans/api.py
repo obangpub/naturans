@@ -5,7 +5,8 @@ thin layer over the recipe, simulation, results, and render modules, so the reci
 carries always reproduces it.
 """
 
-from collections.abc import Callable
+import itertools
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
@@ -159,6 +160,90 @@ def explore(
         if progress is not None:
             progress(number, len(configs), specimen)
     return specimens
+
+
+SWEEPABLE = (
+    "rho",
+    "beta",
+    "alpha",
+    "theta",
+    "kappa",
+    "mu",
+    "gamma",
+    "sigma",
+    "vapor_drift",
+    "seed",
+    "stop_radius",
+)
+
+
+@dataclass(frozen=True, eq=False)
+class Sweep:
+    """Specimens grown over a grid of one or two parameters.
+
+    names holds the swept parameters, values the values of each, and specimens one specimen
+    per combination, with the last parameter varying fastest.
+    """
+
+    names: tuple[str, ...]
+    values: tuple[tuple[float, ...], ...]
+    specimens: tuple[Specimen, ...]
+
+    def at(self, *indices: int) -> Specimen:
+        """The specimen at these value indices, one per swept parameter."""
+        position = 0
+        for index, values in zip(indices, self.values, strict=True):
+            position = position * len(values) + index
+        return self.specimens[position]
+
+
+def sweep(
+    around: RecipeSource,
+    values: Mapping[str, Sequence[float]],
+    *,
+    stop_radius: int | None = None,
+    progress: Callable[[int, int, Specimen], None] | None = None,
+) -> Sweep:
+    """Grow the design for every combination of the given values of one or two parameters.
+
+    values maps each parameter to its values, such as {"beta": [1.4, 1.6, 1.8]}; see
+    SWEEPABLE. stop_radius sets the size of every specimen, unless the size is swept.
+    Specimens come from the cache when it holds them. progress(number, total, specimen) is
+    called after each one.
+    """
+    if not 1 <= len(values) <= 2:
+        raise ValueError("a sweep varies one or two parameters")
+    unknown = sorted(set(values) - set(SWEEPABLE))
+    if unknown:
+        raise ValueError(f"cannot sweep {', '.join(unknown)}; choose from {', '.join(SWEEPABLE)}")
+    base = with_changes(as_recipe(around), stop_radius=stop_radius)
+    names = tuple(values)
+    grid = tuple(tuple(values[name]) for name in names)
+    combinations = list(itertools.product(*grid))
+    specimens = []
+    for number, combination in enumerate(combinations, start=1):
+        recipe = base
+        for name, value in zip(names, combination, strict=True):
+            recipe = with_parameter(recipe, name, value)
+        label = "-".join(f"{name}{value:g}" for name, value in zip(names, combination, strict=True))
+        specimen = grow(replace(recipe, name=f"{base.name}-{label}"))
+        specimens.append(specimen)
+        if progress is not None:
+            progress(number, len(combinations), specimen)
+    return Sweep(names, grid, tuple(specimens))
+
+
+def with_parameter(recipe: Recipe, name: str, value: float) -> Recipe:
+    """The recipe with one parameter replaced; seed and stop_radius take whole numbers."""
+    if name == "seed":
+        return with_changes(recipe, seed=int(value))
+    if name == "stop_radius":
+        return with_changes(recipe, stop_radius=int(value))
+    if name not in SWEEPABLE:
+        raise ValueError(f"unknown parameter {name!r}; choose from {', '.join(SWEEPABLE)}")
+    model = recipe.model
+    parameters = replace(model.parameters, **{name: float(value)})
+    return replace(recipe, model=replace(model, parameters=parameters))
 
 
 def as_recipe(source: RecipeSource) -> Recipe:

@@ -3,15 +3,16 @@
 import json
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from naturans.config import GrowthConfig
-from naturans.descriptors import Morphology, measure_morphology
+from naturans.descriptors import Descriptors, Morphology, describe, measure_morphology
 from naturans.presets import preset_config, presets
 from naturans.render import render_quicklook
 from naturans.results import save_result
@@ -123,6 +124,71 @@ def grow_gallery(
     sheet_path = gallery_dir / "contact_sheet.png"
     _contact_sheet(thumbnails, labels, columns).save(sheet_path)
     return sheet_path
+
+
+_SYMBOLS = {
+    "rho": "ρ",
+    "beta": "β",
+    "alpha": "α",
+    "theta": "θ",
+    "kappa": "κ",
+    "mu": "μ",
+    "gamma": "γ",
+    "sigma": "σ",
+    "vapor_drift": "drift",
+    "seed": "seed",
+    "stop_radius": "radius",
+}
+
+
+def write_specimen_gallery(
+    specimens: Sequence[Any],
+    gallery_dir: Path,
+    columns: int,
+    shown: Sequence[str] = (),
+    thumbnail_size: int = 420,
+) -> Path:
+    """Save specimens as result files with a contact sheet and an index of recipes and measures.
+
+    shown names the parameters to print under each thumbnail, such as the swept ones. Returns
+    the path of the contact sheet. index.json holds each specimen's recipe and descriptors.
+    """
+    results_dir = gallery_dir / "results"
+    results_dir.mkdir(parents=True, exist_ok=True)
+    thumbnails, labels, index = [], [], []
+    for specimen in specimens:
+        descriptors = describe(specimen.result)
+        save_result(specimen.result, results_dir / f"{specimen.name}.npz")
+        thumbnails.append(render_quicklook(specimen.result, thumbnail_size))
+        labels.append(_specimen_label(specimen, descriptors, shown))
+        index.append({"recipe": dict(specimen.result.recipe), "descriptors": asdict(descriptors)})
+    index_text = json.dumps(index, indent=2, ensure_ascii=False) + "\n"
+    (gallery_dir / "index.json").write_bytes(index_text.encode("utf-8"))
+    sheet_path = gallery_dir / "contact_sheet.png"
+    _contact_sheet(thumbnails, labels, columns).save(sheet_path)
+    return sheet_path
+
+
+def _specimen_label(specimen: Any, descriptors: Descriptors, shown: Sequence[str]) -> list[str]:
+    model = specimen.recipe.model
+    values = []
+    for name in shown:
+        if name == "seed":
+            value = model.seed
+        elif name == "stop_radius":
+            value = model.numerics.stop_radius
+        else:
+            value = getattr(model.parameters, name)
+        values.append(f"{_SYMBOLS[name]} {value:g}")
+    return [
+        specimen.name,
+        "  ".join(values),
+        f"fill {descriptors.fill_fraction:.2f}  facets {descriptors.faceting:.2f}"
+        f"  dimension {descriptors.boundary_dimension:.2f}",
+        f"widths {descriptors.thin_width:.1f} / {descriptors.median_width:.1f}"
+        f"  arms {descriptors.arm_disagreement:.3f}",
+        f"{descriptors.duration} steps",
+    ]
 
 
 def _candidate_label(config: GrowthConfig, morphology: Morphology) -> list[str]:
