@@ -460,6 +460,7 @@ vapor_drift = 0.0
 id = "fig13-plate-ends"
 title = "Stellar crystal with plate ends"
 location = "Fig. 13, middle"
+note = "It grows slowly and is grown to a tip radius of 180 sites, which it reaches within the step limit."
 
 [presets.morphology]
 steps = 46512
