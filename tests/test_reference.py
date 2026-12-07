@@ -1,6 +1,6 @@
 """Reference crystals and renders that guard the simulation and the look against drift.
 
-Each fixture is a published parameter set grown to a small radius. Its crystal is stored as
+Each fixture is a preset grown to a small radius. Its crystal is stored as
 an .npz file, and its 256-pixel render with the default scene and style as an 8-bit sRGB PNG,
 both in tests/reference. Growing a fixture must reproduce the stored crystal, and rendering the
 stored crystal must match the stored image within RENDER_TOLERANCE. Rendering from the stored
@@ -21,7 +21,7 @@ from PIL import Image
 
 from naturans.config import GrowthConfig
 from naturans.look import RenderSettings
-from naturans.published import PUBLISHED_PARAMETER_SETS
+from naturans.presets import get_preset, preset_config
 from naturans.raster import encode_srgb8
 from naturans.render import render_image
 from naturans.simulation import Crystal, crystal_result, grow_crystal, load_crystal, save_crystal
@@ -37,8 +37,7 @@ FIXTURES = ("fig02-stellar-dendrite", "fig02-sectored-plate", "fig16-noisy-dendr
 
 
 def fixture_config(label: str) -> GrowthConfig:
-    parameter_set = next(entry for entry in PUBLISHED_PARAMETER_SETS if entry.label == label)
-    return parameter_set.to_growth_config(stop_radius=60, max_steps=20000, seed=1)
+    return preset_config(get_preset(label), stop_radius=60, max_steps=20000, seed=1)
 
 
 def render_reference_image(crystal: Crystal) -> np.ndarray:

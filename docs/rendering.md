@@ -97,7 +97,7 @@ Each file carries two text entries:
 
 ## Verification
 
-The test suite renders three published parameter sets, grown to a tip radius of 60 sites, at 256 pixels with the default look and compares them with stored images: no pixel may differ by more than 2 levels of 255, and the mean difference may not exceed 0.1 levels. Other tests check that the view places and sizes the structure as stated, that environment layers listed before the material change only the background, that the order of layers is respected, that renaming a result's fields leaves the image unchanged as long as the roles are bound, and that the growth-time tint makes the first growth warmer than the last.
+The test suite renders three presets, grown to a tip radius of 60 sites, at 256 pixels with the default look and compares them with stored images: no pixel may differ by more than 2 levels of 255, and the mean difference may not exceed 0.1 levels. Other tests check that the view places and sizes the structure as stated, that environment layers listed before the material change only the background, that the order of layers is respected, that renaming a result's fields leaves the image unchanged as long as the roles are bound, and that the growth-time tint makes the first growth warmer than the last.
 
 ## Limitations
 

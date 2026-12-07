@@ -208,7 +208,7 @@ def load_recipe_list(path: Path) -> list[Recipe]:
         if not document.get("recipes"):
             raise ConfigError("no recipes listed")
         defaults = document.get("defaults", {})
-        recipes = [recipe_from_dict(_merged(defaults, entry)) for entry in document["recipes"]]
+        recipes = [recipe_from_dict(merge_tables(defaults, entry)) for entry in document["recipes"]]
         names = [recipe.name for recipe in recipes]
         repeated = sorted({name for name in names if names.count(name) > 1})
         if repeated:
@@ -325,11 +325,12 @@ def _with_path(path: Path, read):
         raise ConfigError(f"{path}: {error}") from error
 
 
-def _merged(defaults: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+def merge_tables(defaults: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
+    """Merge overrides into defaults table by table; other values in overrides replace."""
     merged = dict(defaults)
     for key, value in overrides.items():
         if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _merged(merged[key], value)
+            merged[key] = merge_tables(merged[key], value)
         else:
             merged[key] = value
     return merged

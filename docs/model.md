@@ -57,20 +57,20 @@ Without noise, the update conserves the total mass *b* + *c* + *d* summed over a
 
 ## Parameters
 
-Each parameter is set in the `[model.parameters]` table of a recipe under the name in the second column. The ranges are those of the 26 parameter sets published with the model [1], which `naturans explore --published` grows.
+Each parameter is set in the `[model.parameters]` table of a recipe under the name in the second column. The ranges are those of the 28 presets, one for each crystal in the published figures that grows from a single seed [1]. `naturans presets` lists them, `naturans preset <id> recipe.toml` writes one as a recipe to edit, and `naturans explore <dir> --presets` grows them all.
 
-| Symbol | Recipe entry | Role | Range in the published sets |
+| Symbol | Recipe entry | Role | Range in the presets |
 | ------- | ------------- | ------------- | ------------- |
 | ρ | `rho` | Vapor density far from the crystal; plays the role of supersaturation | 0.35 to 0.8 |
-| β | `beta` | Attachment threshold at tips and flat edges; sets the attachment anisotropy | 1.06 to 2.9 |
-| α | `alpha` | Threshold of the knife-edge rule | 0.001 to 0.6 |
-| θ | `theta` | Vapor level below which the knife-edge rule applies | 0.001 to 0.112 |
-| κ | `kappa` | Fraction of arriving vapor that freezes directly | 0.0001 to 0.15 |
-| μ | `mu` | Melting rate of the quasi-liquid layer | 0.015 to 0.14 |
-| γ | `gamma` | Melting rate of unattached ice | 10<sup>−6</sup> to 0.01 |
+| β | `beta` | Attachment threshold at tips and flat edges; sets the attachment anisotropy | 1.06 to 3.2 |
+| α | `alpha` | Threshold of the knife-edge rule | 0 to 0.6 |
+| θ | `theta` | Vapor level below which the knife-edge rule applies | 0 to 0.112 |
+| κ | `kappa` | Fraction of arriving vapor that freezes directly | 0 to 0.15 |
+| μ | `mu` | Melting rate of the quasi-liquid layer | 0 to 0.14 |
+| γ | `gamma` | Melting rate of unattached ice | 0 to 0.01 |
 | σ | `sigma` | Amplitude of the random vapor perturbation | 0 to 5 × 10<sup>−5</sup> |
 
-The single-parameter sweeps in the published sets show how the main parameters act. Raising ρ from 0.40 to 0.50 moves the crystal from a plate through a sectored plate to a dendrite. Raising β from 1.9 to 2.7 moves it from a fern through a dendrite to a sectored plate. Raising μ from 0.04 to 0.08 moves it from a delicate stellar dendrite to a stellar plate. Raising κ from 0.003 to 0.03 adds side branches.
+The single-parameter sweeps among the presets show how the main parameters act. Raising ρ from 0.40 to 0.50 moves the crystal from a plate through a sectored plate to a dendrite. Raising β from 1.9 to 2.7 moves it from a fern through a dendrite to a sectored plate. Raising μ from 0.04 to 0.08 moves it from a delicate stellar dendrite to a stellar plate. Raising κ from 0.003 to 0.03 adds side branches.
 
 The remaining entries set the run itself. `model.seed` selects the noise pattern. In `[model.numerics]`, `domain_radius` is the radius of the hexagonal domain in sites, `stop_radius` the tip radius at which growth stops, `max_steps` a limit on the number of steps, and `boundary` the kind of domain edge.
 
@@ -112,7 +112,7 @@ Recipes can also be JSON, and they can carry a `[render]` section with the look 
 The simulation is in `src/naturans/simulation.py` and is compiled with Numba.
 
 - **Lattice storage.** Site (*i*, *j*) of the triangular lattice is stored at element (*i*, *j*) of a square array, in axial coordinates. Its Cartesian position is (*i* − *j*/2, *j*√3/2) bond lengths from the array origin, and its six neighbor offsets are (±1, 0), (0, ±1), and ±(1, 1).
-- **Domain.** The simulation runs in a hexagon of sites centered on the seed. By default the edge of the hexagon reflects vapor, so the domain is closed and conserves mass. A reservoir edge (`boundary = "reservoir"` in `[model.numerics]`) instead holds the vapor just outside the domain at ρ. Gravner and Griffeath recommend a domain 50 % larger than the final crystal for fast-growing dendrites and at least twice as large for slow-growing stellar plates [1]; the published sets in naturans use a domain radius 1.5 times the stop radius.
+- **Domain.** The simulation runs in a hexagon of sites centered on the seed. By default the edge of the hexagon reflects vapor, so the domain is closed and conserves mass. A reservoir edge (`boundary = "reservoir"` in `[model.numerics]`) instead holds the vapor just outside the domain at ρ. Gravner and Griffeath recommend a domain 50 % larger than the final crystal for fast-growing dendrites and at least twice as large for slow-growing stellar plates [1]; the presets use a domain radius 1.5 times the stop radius. Most presets grow to a tip radius of 200 sites, close to the 400 to 600 sites across that the authors give for a typical simulated crystal [1]; two plates grow more slowly and use other sizes, as their notes say.
 - **Exact symmetry.** Floating-point addition is not associative, so a fixed summation order would break the sixfold symmetry at the level of rounding error, and the deterministic dynamics would amplify that error into visible asymmetry. The seven-term sums are therefore formed in an order that every lattice symmetry preserves: opposite neighbors are paired first, and the three pair sums are added smallest first. Any asymmetry in a crystal comes from the noise alone.
 - **Reproducible noise.** The random sign in the noise step is a hash of the seed, the step number, and the site index, computed with the SplitMix64 mixing function, not drawn from a sequential generator. The result is therefore the same for any number of threads, and a recipe with its seed reproduces a crystal bit for bit.
 - **Parallel update.** Diffusion and noise run over the rows of the domain in parallel. Freezing, attachment, and melting visit only the hexagon that encloses the current crystal. The decision to attach is made in parallel, and the attachments are then applied serially, because each one updates the neighbor counts of adjacent rows.
@@ -129,7 +129,7 @@ The test suite in `tests/` checks the implementation against properties that a w
 - a crystal grown without noise is invariant, bit for bit, under rotation by 60° and reflection across a lattice axis, for both kinds of domain edge;
 - the same seed reproduces a noisy crystal exactly, a different seed changes it, and the result does not depend on the number of threads or on how the run is split into chunks;
 - vapor drift and scheduled changes act at the stated rate and step;
-- three published parameter sets, grown to a tip radius of 60 sites, reproduce stored reference crystals bit for bit on Linux, macOS, and Windows.
+- three presets, grown to a tip radius of 60 sites, reproduce stored reference crystals bit for bit on Linux, macOS, and Windows.
 
 ## Limitations
 

@@ -11,11 +11,11 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from naturans.config import GrowthConfig
-from naturans.lattice import NEIGHBOR_OFFSETS, rotate_sixty_degrees
-from naturans.published import PUBLISHED_PARAMETER_SETS
+from naturans.descriptors import Morphology, measure_morphology
+from naturans.presets import preset_config, presets
 from naturans.render import render_quicklook
 from naturans.results import save_result
-from naturans.simulation import Crystal, crystal_result, grow_crystal
+from naturans.simulation import crystal_result, grow_crystal
 from naturans.typography import FONT_DIR
 
 LABEL_FONT = FONT_DIR / "EBGaramond-wght.ttf"
@@ -24,23 +24,6 @@ logger = logging.getLogger(__name__)
 
 # parameters that perturbed_candidates varies, each on a log scale
 _PERTURBED_PARAMETERS = ("rho", "beta", "alpha", "theta", "kappa", "mu", "gamma")
-
-
-@dataclass(frozen=True)
-class Morphology:
-    """A few numbers that describe the shape of a grown crystal.
-
-    fill_fraction: crystal sites over the sites in the hexagon through the tips
-    edge_fraction: crystal sites touching vapor, over all crystal sites
-    asymmetry: sites that change under a 60 degree rotation, over all crystal sites
-    """
-
-    steps: int
-    tip_radius: int
-    sites: int
-    fill_fraction: float
-    edge_fraction: float
-    asymmetry: float
 
 
 @dataclass(frozen=True)
@@ -57,30 +40,9 @@ class GalleryProgress:
     seconds: float
 
 
-def measure_morphology(crystal: Crystal) -> Morphology:
-    attached = crystal.attached
-    sites = int(attached.sum())
-    enclosing_hexagon_sites = 3 * crystal.tip_radius * (crystal.tip_radius + 1) + 1
-    has_vapor_neighbor = np.zeros_like(attached)
-    for di, dj in NEIGHBOR_OFFSETS:
-        has_vapor_neighbor |= ~np.roll(attached, (di, dj), axis=(0, 1))
-    rotated = rotate_sixty_degrees(attached)
-    return Morphology(
-        steps=crystal.steps,
-        tip_radius=crystal.tip_radius,
-        sites=sites,
-        fill_fraction=sites / enclosing_hexagon_sites,
-        edge_fraction=float((attached & has_vapor_neighbor).sum()) / sites,
-        asymmetry=float((attached ^ rotated).sum()) / sites,
-    )
-
-
-def published_candidates(stop_radius: int, max_steps: int, seed: int) -> list[GrowthConfig]:
-    """Make one config for each parameter set published by Gravner and Griffeath."""
-    return [
-        parameter_set.to_growth_config(stop_radius, max_steps, seed=seed)
-        for parameter_set in PUBLISHED_PARAMETER_SETS
-    ]
+def preset_candidates(stop_radius: int, max_steps: int, seed: int) -> list[GrowthConfig]:
+    """One config for each preset, all at the same size, step limit, and seed."""
+    return [preset_config(preset, stop_radius, max_steps, seed) for preset in presets()]
 
 
 def perturbed_candidates(

@@ -7,6 +7,7 @@ from PIL import Image
 
 from naturans.cli import main
 from naturans.look import RenderSettings, load_render_settings
+from naturans.recipe import load_recipe
 from naturans.results import load_result
 
 CONFIG = """
@@ -105,3 +106,18 @@ def test_provenance_of_a_rendered_image(tmp_path, monkeypatch, capsys):
     record = json.loads(capsys.readouterr().out)
     assert record["operation"] == "render"
     assert record["input_provenance"]["result"]["operation"] == "grow"
+
+
+def test_presets_are_listed_and_written_as_editable_recipes(tmp_path, monkeypatch, capsys):
+    _run(monkeypatch, "presets")
+    listing = capsys.readouterr().out.splitlines()
+    assert len(listing) == 28
+    assert listing[1].split()[0] == "fig02-stellar-dendrite"
+    assert "Stellar dendrite (Fig. 2, bottom right)" in listing[1]
+
+    path = tmp_path / "dendrite.toml"
+    _run(monkeypatch, "preset", "fig02-stellar-dendrite", path)
+    recipe = load_recipe(path)
+    assert recipe.name == "fig02-stellar-dendrite"
+    assert recipe.model.parameters.beta == 1.6
+    assert recipe.model.numerics.stop_radius == 200

@@ -15,7 +15,7 @@ from naturans.config import (
     growth_config_from_dict,
 )
 from naturans.look import GlowLayer, MaterialLayer, RenderSettings
-from naturans.published import PUBLISHED_PARAMETER_SETS
+from naturans.presets import preset_config, presets
 from naturans.recipe import (
     ModelSection,
     Recipe,
@@ -120,9 +120,9 @@ def test_saved_recipes_load_back_equal_with_every_entry(recipe_path, tmp_path, s
         assert json.loads(path.read_text(encoding="utf-8")) == document
 
 
-def test_every_published_set_survives_the_trip_through_a_recipe():
-    for parameter_set in PUBLISHED_PARAMETER_SETS:
-        config = parameter_set.to_growth_config(stop_radius=100, max_steps=1000, seed=2)
+def test_every_preset_survives_the_trip_through_a_recipe():
+    for preset in presets():
+        config = preset_config(preset, stop_radius=100, max_steps=1000, seed=2)
         recipe = recipe_from_growth_config(config)
         assert growth_config(recipe) == config
         assert recipe_from_dict(recipe_to_dict(recipe)) == recipe

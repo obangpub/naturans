@@ -9,9 +9,9 @@ from naturans.explore import (
     grow_gallery,
     measure_morphology,
     perturbed_candidates,
-    published_candidates,
+    preset_candidates,
 )
-from naturans.published import PUBLISHED_PARAMETER_SETS
+from naturans.presets import presets
 from naturans.recipe import growth_config, recipe_from_dict
 from naturans.results import load_result
 from naturans.simulation import grow_crystal
@@ -50,9 +50,9 @@ def test_perturbed_candidates_are_seeded_neighbors_of_the_base(small_config):
             assert np.exp(-0.21) < ratio < np.exp(0.21) and ratio != 1.0
 
 
-def test_published_candidates_cover_every_published_parameter_set():
-    candidates = published_candidates(stop_radius=40, max_steps=100, seed=9)
-    assert [c.name for c in candidates] == [p.label for p in PUBLISHED_PARAMETER_SETS]
+def test_preset_candidates_cover_every_preset_at_one_size():
+    candidates = preset_candidates(stop_radius=40, max_steps=100, seed=9)
+    assert [c.name for c in candidates] == [preset.id for preset in presets()]
     assert all(c.stop_radius == 40 and c.max_steps == 100 and c.seed == 9 for c in candidates)
 
 

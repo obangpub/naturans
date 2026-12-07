@@ -8,7 +8,7 @@ from naturans.config import (
     Kinetics,
     growth_config_from_dict,
 )
-from naturans.published import PUBLISHED_PARAMETER_SETS
+from naturans.presets import preset_config, presets
 
 
 @pytest.fixture
@@ -112,9 +112,7 @@ def test_with_overrides_routes_kinetics_names_into_kinetics(document):
     assert changed.kinetics.beta == config.kinetics.beta
 
 
-def test_every_published_parameter_set_builds_a_valid_config():
-    labels = [parameter_set.label for parameter_set in PUBLISHED_PARAMETER_SETS]
-    assert len(labels) == len(set(labels))
-    for parameter_set in PUBLISHED_PARAMETER_SETS:
-        config = parameter_set.to_growth_config(stop_radius=100, max_steps=1000)
+def test_every_preset_round_trips_through_the_older_layout():
+    for preset in presets():
+        config = preset_config(preset, stop_radius=100, max_steps=1000)
         assert growth_config_from_dict(config.to_dict()) == config

@@ -11,7 +11,8 @@ This is early work. The simulation, the renderer, and the gallery tools run, but
 ```bash
 uv sync
 uv run pytest
-uv run naturans explore gallery --published --stop-radius 120
+uv run naturans presets                   # the published parameter sets, as starting points
+uv run naturans explore gallery --presets --stop-radius 120
 uv run naturans quicklook gallery/crystals/fig02-stellar-dendrite.npz look.png
 uv run naturans settings look.toml        # every render setting, ready to edit
 uv run naturans render gallery/crystals/fig02-stellar-dendrite.npz crystal.png --settings look.toml

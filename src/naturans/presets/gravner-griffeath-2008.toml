@@ -1,0 +1,814 @@
+# Parameter sets from the appendix of Gravner and Griffeath (2008), one preset for each
+# crystal in a figure that grows from a single seed (Fig. 17 starts from a Y-shaped seed).
+# Each preset's morphology is measured on the crystal its recipe grows.
+
+[source]
+citation = "J. Gravner and D. Griffeath, \"Modeling snow crystal growth II: A mesoscopic lattice map with plausible dynamics,\" Physica D 237, 385–404 (2008), Appendix"
+doi = "10.1016/j.physd.2007.09.008"
+
+[defaults.model.numerics]
+domain_radius = 300
+stop_radius = 200
+max_steps = 100000
+
+[[presets]]
+id = "fig02-sectored-plate"
+title = "Sectored plate in rising vapor"
+location = "Fig. 2, top right"
+note = "The appendix lists 0.00002 in its σ column, which for this figure is the change in vapor per step (its footnote b), so it is vapor_drift here."
+
+[presets.morphology]
+steps = 18004
+tip_radius = 200
+sites = 101011
+fill_fraction = 0.8375635359574133
+edge_fraction = 0.019898822900476187
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig02-sectored-plate"
+
+[presets.recipe.model.parameters]
+rho = 0.8
+beta = 2.9
+alpha = 0.006
+theta = 0.004
+kappa = 0.05
+mu = 0.015
+gamma = 0.0001
+sigma = 0.0
+vapor_drift = 2e-05
+
+[[presets]]
+id = "fig02-stellar-dendrite"
+title = "Stellar dendrite"
+location = "Fig. 2, bottom right"
+
+[presets.morphology]
+steps = 5203
+tip_radius = 200
+sites = 48607
+fill_fraction = 0.40303977578958716
+edge_fraction = 0.07714938177628737
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig02-stellar-dendrite"
+
+[presets.recipe.model.parameters]
+rho = 0.64
+beta = 1.6
+alpha = 0.21
+theta = 0.0205
+kappa = 0.07
+mu = 0.015
+gamma = 5e-05
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig04-first-instability"
+title = "First instability"
+location = "Fig. 4, bottom"
+
+[presets.morphology]
+steps = 42856
+tip_radius = 200
+sites = 77035
+fill_fraction = 0.6387592142685384
+edge_fraction = 0.06519114688128773
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig04-first-instability"
+
+[presets.recipe.model.parameters]
+rho = 0.58
+beta = 3.2
+alpha = 0.0
+theta = 0.0
+kappa = 0.0
+mu = 0.0
+gamma = 0.0
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig06-tip-instability"
+title = "Tip instability in rising vapor"
+location = "Fig. 6, bottom"
+note = "The appendix lists 0.00005 in its σ column, which for this figure is the change in vapor per step (its footnote b), so it is vapor_drift here."
+
+[presets.morphology]
+steps = 8079
+tip_radius = 200
+sites = 90109
+fill_fraction = 0.7471662755698543
+edge_fraction = 0.048674383246956464
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig06-tip-instability"
+
+[presets.recipe.model.parameters]
+rho = 0.8
+beta = 2.6
+alpha = 0.0
+theta = 0.0
+kappa = 0.05
+mu = 0.015
+gamma = 0.0001
+sigma = 0.0
+vapor_drift = 5e-05
+
+[[presets]]
+id = "fig09-rho-0.40"
+title = "Plate"
+location = "Fig. 9"
+note = "The appendix leaves out ρ, which the figure varies; the text gives 0.40 to 0.50, and 0.40 is the low end. It grows slowly and stops at the step limit, near a tip radius of 181 sites."
+
+[presets.morphology]
+steps = 100000
+tip_radius = 181
+sites = 80845
+fill_fraction = 0.8180456757768626
+edge_fraction = 0.01744078174284124
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig09-rho-0.40"
+
+[presets.recipe.model.parameters]
+rho = 0.4
+beta = 1.3
+alpha = 0.08
+theta = 0.025
+kappa = 0.003
+mu = 0.07
+gamma = 5e-05
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig09-rho-0.45"
+title = "Sectored plate"
+location = "Fig. 9"
+note = "The appendix leaves out ρ, which the figure varies; the text gives 0.40 to 0.50, and 0.45 is a value chosen inside that range."
+
+[presets.morphology]
+steps = 29090
+tip_radius = 200
+sites = 44077
+fill_fraction = 0.36547789819321563
+edge_fraction = 0.13204165437756654
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig09-rho-0.45"
+
+[presets.recipe.model.parameters]
+rho = 0.45
+beta = 1.3
+alpha = 0.08
+theta = 0.025
+kappa = 0.003
+mu = 0.07
+gamma = 5e-05
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig09-rho-0.50"
+title = "Dendrite"
+location = "Fig. 9"
+note = "The appendix leaves out ρ, which the figure varies; the text gives 0.40 to 0.50, and 0.50 is the high end."
+
+[presets.morphology]
+steps = 10270
+tip_radius = 200
+sites = 38671
+fill_fraction = 0.3206523992338372
+edge_fraction = 0.17299785368881074
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig09-rho-0.50"
+
+[presets.recipe.model.parameters]
+rho = 0.5
+beta = 1.3
+alpha = 0.08
+theta = 0.025
+kappa = 0.003
+mu = 0.07
+gamma = 5e-05
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig10-beta-1.9"
+title = "Fern"
+location = "Fig. 10"
+note = "The appendix leaves out β, which the figure varies; the text gives 1.9 to 2.8 and names 1.9."
+
+[presets.morphology]
+steps = 4452
+tip_radius = 200
+sites = 50239
+fill_fraction = 0.41657200189053156
+edge_fraction = 0.21031469575429448
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig10-beta-1.9"
+
+[presets.recipe.model.parameters]
+rho = 0.8
+beta = 1.9
+alpha = 0.004
+theta = 0.001
+kappa = 0.05
+mu = 0.015
+gamma = 0.0001
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig10-beta-2.3"
+title = "Dendrite"
+location = "Fig. 10"
+note = "The appendix leaves out β, which the figure varies; the text gives 1.9 to 2.8, and 2.3 is a value chosen inside that range."
+
+[presets.morphology]
+steps = 11146
+tip_radius = 200
+sites = 54715
+fill_fraction = 0.45368612200562186
+edge_fraction = 0.11525175911541624
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig10-beta-2.3"
+
+[presets.recipe.model.parameters]
+rho = 0.8
+beta = 2.3
+alpha = 0.004
+theta = 0.001
+kappa = 0.05
+mu = 0.015
+gamma = 0.0001
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig10-beta-2.7"
+title = "Sectored plate"
+location = "Fig. 10"
+note = "The appendix leaves out β, which the figure varies; the text gives 1.9 to 2.8 and names 2.7."
+
+[presets.morphology]
+steps = 31482
+tip_radius = 200
+sites = 93697
+fill_fraction = 0.7769172726594307
+edge_fraction = 0.02555044451796749
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig10-beta-2.7"
+
+[presets.recipe.model.parameters]
+rho = 0.8
+beta = 2.7
+alpha = 0.004
+theta = 0.001
+kappa = 0.05
+mu = 0.015
+gamma = 0.0001
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig11-kappa-0.003"
+title = "Few side branches"
+location = "Fig. 11"
+note = "The appendix leaves out κ, which the figure varies; the text gives no values, so 0.003 is our choice."
+
+[presets.morphology]
+steps = 4108
+tip_radius = 200
+sites = 47173
+fill_fraction = 0.3911493271200073
+edge_fraction = 0.08305598541538592
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig11-kappa-0.003"
+
+[presets.recipe.model.parameters]
+rho = 0.635
+beta = 1.6
+alpha = 0.4
+theta = 0.025
+kappa = 0.003
+mu = 0.015
+gamma = 0.0005
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig11-kappa-0.03"
+title = "More side branches"
+location = "Fig. 11"
+note = "The appendix leaves out κ, which the figure varies; the text gives no values, so 0.03 is our choice."
+
+[presets.morphology]
+steps = 4489
+tip_radius = 200
+sites = 46825
+fill_fraction = 0.3882637789073059
+edge_fraction = 0.056764548852108916
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig11-kappa-0.03"
+
+[presets.recipe.model.parameters]
+rho = 0.635
+beta = 1.6
+alpha = 0.4
+theta = 0.025
+kappa = 0.03
+mu = 0.015
+gamma = 0.0005
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig12-mu-0.04"
+title = "Delicate stellar dendrite"
+location = "Fig. 12"
+note = "The appendix leaves out μ, which the figure varies; the text gives 0.04 to 0.09 and names 0.04."
+
+[presets.morphology]
+steps = 7946
+tip_radius = 200
+sites = 35749
+fill_fraction = 0.29642374441339625
+edge_fraction = 0.1740468264846569
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig12-mu-0.04"
+
+[presets.recipe.model.parameters]
+rho = 0.5
+beta = 1.4
+alpha = 0.1
+theta = 0.005
+kappa = 0.001
+mu = 0.04
+gamma = 0.001
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig12-mu-0.06"
+title = "Faceted dendrite"
+location = "Fig. 12"
+note = "The appendix leaves out μ, which the figure varies; the text gives 0.04 to 0.09, and 0.06 is a value chosen inside that range."
+
+[presets.morphology]
+steps = 17857
+tip_radius = 200
+sites = 46933
+fill_fraction = 0.3891592938698684
+edge_fraction = 0.12541282253425096
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig12-mu-0.06"
+
+[presets.recipe.model.parameters]
+rho = 0.5
+beta = 1.4
+alpha = 0.1
+theta = 0.005
+kappa = 0.001
+mu = 0.06
+gamma = 0.001
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig12-mu-0.08"
+title = "Stellar plate"
+location = "Fig. 12"
+note = "The appendix leaves out μ, which the figure varies; the text gives 0.04 to 0.09, and 0.08 is a value chosen inside that range."
+
+[presets.morphology]
+steps = 52466
+tip_radius = 200
+sites = 80689
+fill_fraction = 0.669057470501903
+edge_fraction = 0.03591567623839681
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig12-mu-0.08"
+
+[presets.recipe.model.parameters]
+rho = 0.5
+beta = 1.4
+alpha = 0.1
+theta = 0.005
+kappa = 0.001
+mu = 0.08
+gamma = 0.001
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig13-simple-star"
+title = "Simple star"
+location = "Fig. 13, left"
+
+[presets.morphology]
+steps = 11207
+tip_radius = 200
+sites = 40465
+fill_fraction = 0.3355278977786254
+edge_fraction = 0.06094155442975411
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig13-simple-star"
+
+[presets.recipe.model.parameters]
+rho = 0.65
+beta = 1.75
+alpha = 0.2
+theta = 0.026
+kappa = 0.15
+mu = 0.015
+gamma = 0.0001
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig13-plate-ends"
+title = "Stellar crystal with plate ends"
+location = "Fig. 13, middle"
+
+[presets.morphology]
+steps = 46512
+tip_radius = 180
+sites = 38947
+fill_fraction = 0.39847147051902476
+edge_fraction = 0.08041697691734921
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig13-plate-ends"
+
+[presets.recipe.model.parameters]
+rho = 0.36
+beta = 1.09
+alpha = 0.01
+theta = 0.0745
+kappa = 0.0001
+mu = 0.14
+gamma = 1e-05
+sigma = 0.0
+vapor_drift = 0.0
+
+[presets.recipe.model.numerics]
+domain_radius = 270
+stop_radius = 180
+max_steps = 150000
+boundary = "closed"
+
+[[presets]]
+id = "fig13-dendrite-ends"
+title = "Plate with dendrite ends"
+location = "Fig. 13, right"
+
+[presets.morphology]
+steps = 16918
+tip_radius = 200
+sites = 74197
+fill_fraction = 0.615227071085646
+edge_fraction = 0.03364017413102956
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig13-dendrite-ends"
+
+[presets.recipe.model.parameters]
+rho = 0.38
+beta = 1.06
+alpha = 0.35
+theta = 0.112
+kappa = 0.001
+mu = 0.14
+gamma = 0.0006
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig14-ribs"
+title = "Plate with ribs"
+location = "Fig. 14, right"
+
+[presets.morphology]
+steps = 48150
+tip_radius = 200
+sites = 75547
+fill_fraction = 0.6264210081176773
+edge_fraction = 0.02311144056018108
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig14-ribs"
+
+[presets.recipe.model.parameters]
+rho = 0.37
+beta = 1.09
+alpha = 0.02
+theta = 0.09
+kappa = 0.003
+mu = 0.12
+gamma = 1e-06
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig15a-vapor-rising"
+title = "Sectored plate turning dendritic"
+location = "Fig. 15, top left"
+note = "The appendix lists 0.00002 in its σ column, which for this figure is the change in vapor per step (its footnote b), so it is vapor_drift here."
+
+[presets.morphology]
+steps = 10910
+tip_radius = 200
+sites = 86059
+fill_fraction = 0.7135844644737606
+edge_fraction = 0.03325625443010028
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig15a-vapor-rising"
+
+[presets.recipe.model.parameters]
+rho = 0.65
+beta = 1.8
+alpha = 0.6
+theta = 0.067
+kappa = 0.001
+mu = 0.05
+gamma = 0.0005
+sigma = 0.0
+vapor_drift = 2e-05
+
+[[presets]]
+id = "fig15b-vapor-rising"
+title = "Plate turning dendritic"
+location = "Fig. 15, top middle"
+note = "The appendix lists 0.00005 in its σ column, which for this figure is the change in vapor per step (its footnote b), so it is vapor_drift here."
+
+[presets.morphology]
+steps = 8937
+tip_radius = 200
+sites = 62185
+fill_fraction = 0.5156259069161947
+edge_fraction = 0.03724370828978049
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig15b-vapor-rising"
+
+[presets.recipe.model.parameters]
+rho = 0.35
+beta = 1.4
+alpha = 0.001
+theta = 0.015
+kappa = 0.05
+mu = 0.015
+gamma = 0.01
+sigma = 0.0
+vapor_drift = 5e-05
+
+[[presets]]
+id = "fig15c-vapor-falling"
+title = "Dendrite turning faceted"
+location = "Fig. 15, top right"
+note = "The appendix lists -0.00001 in its σ column, which for this figure is the change in vapor per step (its footnote b), so it is vapor_drift here."
+
+[presets.morphology]
+steps = 16723
+tip_radius = 200
+sites = 41377
+fill_fraction = 0.3430900241291532
+edge_fraction = 0.16023394639534042
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig15c-vapor-falling"
+
+[presets.recipe.model.parameters]
+rho = 0.5
+beta = 1.3
+alpha = 0.08
+theta = 0.025
+kappa = 0.003
+mu = 0.07
+gamma = 5e-05
+sigma = 0.0
+vapor_drift = -1e-05
+
+[[presets]]
+id = "fig15d-vapor-drop"
+title = "Stellar dendrite with broad facets"
+location = "Fig. 15, bottom left"
+note = "Vapor drops by 40 % at step 4000 (the appendix's footnote c)."
+
+[presets.morphology]
+steps = 6521
+tip_radius = 200
+sites = 44413
+fill_fraction = 0.36826394474341007
+edge_fraction = 0.07578862044896764
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig15d-vapor-drop"
+
+[presets.recipe.model]
+schedule = [
+    { step = 4000, vapor_factor = 0.6 },
+]
+
+[presets.recipe.model.parameters]
+rho = 0.66
+beta = 1.6
+alpha = 0.4
+theta = 0.025
+kappa = 0.075
+mu = 0.015
+gamma = 5e-05
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig15e-vapor-drop"
+title = "Star with curved ridges"
+location = "Fig. 15, bottom middle"
+note = "At step 10 000 the vapor drops by 30 % and κ changes to 0.01 (the appendix's footnote d)."
+
+[presets.morphology]
+steps = 11805
+tip_radius = 200
+sites = 47815
+fill_fraction = 0.39647266606412884
+edge_fraction = 0.050820872111262155
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig15e-vapor-drop"
+
+[presets.recipe.model]
+schedule = [
+    { step = 10000, vapor_factor = 0.7, kappa = 0.01 },
+]
+
+[presets.recipe.model.parameters]
+rho = 0.65
+beta = 1.75
+alpha = 0.2
+theta = 0.026
+kappa = 0.15
+mu = 0.015
+gamma = 1e-05
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig15f-vapor-drop"
+title = "Plate with rim"
+location = "Fig. 15, bottom right"
+note = "Vapor drops by 40 % at step 7500 (the appendix's footnote e). It is grown to a tip radius of 300 sites so that the vapor drop at step 7500 happens before growth stops."
+
+[presets.morphology]
+steps = 41832
+tip_radius = 300
+sites = 255367
+fill_fraction = 0.9426580189811038
+edge_fraction = 0.01214722340787964
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fig15f-vapor-drop"
+
+[presets.recipe.model]
+schedule = [
+    { step = 7500, vapor_factor = 0.6 },
+]
+
+[presets.recipe.model.parameters]
+rho = 0.6
+beta = 1.3
+alpha = 0.3
+theta = 0.1
+kappa = 0.0001
+mu = 0.1
+gamma = 0.0001
+sigma = 0.0
+vapor_drift = 0.0
+
+[presets.recipe.model.numerics]
+domain_radius = 450
+stop_radius = 300
+max_steps = 150000
+boundary = "closed"
+
+[[presets]]
+id = "fig16-noisy-dendrite"
+title = "Stellar dendrite with noise"
+location = "Fig. 16, left"
+
+[presets.morphology]
+steps = 4677
+tip_radius = 200
+sites = 41917
+fill_fraction = 0.34756759894196565
+edge_fraction = 0.07798745139203664
+asymmetry = 0.07071116730682062
+
+[presets.recipe]
+name = "fig16-noisy-dendrite"
+
+[presets.recipe.model.parameters]
+rho = 0.66
+beta = 1.6
+alpha = 0.4
+theta = 0.025
+kappa = 0.075
+mu = 0.015
+gamma = 5e-05
+sigma = 6e-06
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig16-noisy-faceted"
+title = "Faceted dendrite with noise"
+location = "Fig. 16, middle"
+
+[presets.morphology]
+steps = 5589
+tip_radius = 200
+sites = 54170
+fill_fraction = 0.44916708816676476
+edge_fraction = 0.07291858962525383
+asymmetry = 0.017057411851578365
+
+[presets.recipe]
+name = "fig16-noisy-faceted"
+
+[presets.recipe.model.parameters]
+rho = 0.65
+beta = 1.6
+alpha = 0.2
+theta = 0.0245
+kappa = 0.1
+mu = 0.015
+gamma = 5e-05
+sigma = 1e-05
+vapor_drift = 0.0
+
+[[presets]]
+id = "fig16-noisy-sectored"
+title = "Sectored branching with noise"
+location = "Fig. 16, right"
+
+[presets.morphology]
+steps = 23788
+tip_radius = 200
+sites = 82916
+fill_fraction = 0.68752332070215
+edge_fraction = 0.030199237782816343
+asymmetry = 9.648318780452506e-05
+
+[presets.recipe]
+name = "fig16-noisy-sectored"
+
+[presets.recipe.model.parameters]
+rho = 0.8
+beta = 2.6
+alpha = 0.006
+theta = 0.005
+kappa = 0.05
+mu = 0.015
+gamma = 0.0001
+sigma = 5e-05
+vapor_drift = 0.0
