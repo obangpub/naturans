@@ -1,6 +1,7 @@
 """Command-line tools for growing crystals, making galleries, and taking quick looks."""
 
 import argparse
+import json
 import logging
 from dataclasses import replace
 from pathlib import Path
@@ -12,6 +13,7 @@ from naturans.explore import grow_gallery, perturbed_candidates, published_candi
 from naturans.render import (
     RenderSettings,
     load_render_settings,
+    read_png_provenance,
     render_quicklook,
     save_render,
     save_render_settings,
@@ -65,6 +67,12 @@ def main() -> None:
     settings.add_argument("output", type=Path)
     settings.set_defaults(run=_write_settings)
 
+    provenance = commands.add_parser(
+        "provenance", help="print the provenance record embedded in a rendered image"
+    )
+    provenance.add_argument("image", type=Path)
+    provenance.set_defaults(run=_print_provenance)
+
     arguments = parser.parse_args()
     # progress goes to stderr, so stdout carries only the paths of what was written
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -114,6 +122,10 @@ def _render(arguments: argparse.Namespace) -> None:
 def _write_settings(arguments: argparse.Namespace) -> None:
     save_render_settings(RenderSettings(), arguments.output)
     print(arguments.output)
+
+
+def _print_provenance(arguments: argparse.Namespace) -> None:
+    print(json.dumps(read_png_provenance(arguments.image), indent=2))
 
 
 if __name__ == "__main__":

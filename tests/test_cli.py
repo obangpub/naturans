@@ -1,3 +1,4 @@
+import json
 import logging
 import sys
 
@@ -92,3 +93,16 @@ def test_settings_then_render(tmp_path, monkeypatch, capsys):
     assert capsys.readouterr().out.splitlines() == [str(image_path)]
     with Image.open(image_path) as image:
         assert image.size == (96, 96)
+
+
+def test_provenance_of_a_rendered_image(tmp_path, monkeypatch, capsys):
+    config_path = tmp_path / "cli.toml"
+    config_path.write_text(CONFIG.replace("stop_radius = 40", "stop_radius = 20"), encoding="utf-8")
+    crystal_path, image_path = tmp_path / "cli.npz", tmp_path / "cli.png"
+    _run(monkeypatch, "grow", config_path, "--output", crystal_path)
+    _run(monkeypatch, "render", crystal_path, image_path, "--size", 64)
+    capsys.readouterr()
+    _run(monkeypatch, "provenance", image_path)
+    record = json.loads(capsys.readouterr().out)
+    assert record["operation"] == "render"
+    assert record["input_provenance"]["crystal"]["operation"] == "grow"

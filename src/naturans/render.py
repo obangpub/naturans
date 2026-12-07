@@ -14,14 +14,18 @@ from typing import Annotated, Any, Literal
 
 import numpy as np
 import tomli_w
+from PIL import Image
+from PIL.PngImagePlugin import PngInfo
 from pydantic import ConfigDict, Field, TypeAdapter, field_validator
 from pydantic.dataclasses import dataclass
 from scipy import ndimage
 
 from naturans.color import linear_rgb, smoothstep
+from naturans.config import GrowthConfig, growth_config_from_dict
 from naturans.lattice import ROW_HEIGHT, Viewport, resample_to_image
+from naturans.provenance import provenance_record
 from naturans.raster import encode_srgb8, srgb_icc_profile
-from naturans.simulation import Crystal
+from naturans.simulation import Crystal, crystal_hash
 
 GrowthTimeScale = Literal["fraction_grown", "steps"]
 
@@ -260,12 +264,52 @@ def render_scene(crystal: Crystal, scene: Scene, style: RenderStyle) -> np.ndarr
     return _soft_clip(image)
 
 
+# PNG text chunks that carry the recipe (TOML) and the provenance record (JSON)
+PNG_RECIPE_KEY = "naturans-recipe"
+PNG_PROVENANCE_KEY = "naturans-provenance"
+
+
 def save_render(crystal: Crystal, settings: RenderSettings, path: Path) -> None:
-    """Render the crystal and save it as an 8-bit sRGB PNG with an embedded ICC profile."""
+    """Render the crystal and save it as an 8-bit sRGB PNG with an embedded ICC profile.
+
+    The file also carries its recipe, the growth configuration and the render settings, from
+    which the same image can be made again, and a provenance record of the render and of the
+    growth before it.
+    """
     linear = render_scene(crystal, settings.scene, settings.style)
     image = encode_srgb8(linear, settings.dither_seed)
+    settings_document = render_settings_to_dict(settings)
+    recipe = {"growth": crystal.config.to_dict(), "render": settings_document}
+    provenance = provenance_record(
+        "render",
+        settings_document,
+        inputs={"crystal": crystal_hash(crystal)},
+        input_provenance={"crystal": crystal.provenance},
+    )
+    text = PngInfo()
+    text.add_itxt(PNG_RECIPE_KEY, tomli_w.dumps(recipe), zip=True)
+    text.add_itxt(PNG_PROVENANCE_KEY, json.dumps(provenance, indent=2), zip=True)
     path.parent.mkdir(parents=True, exist_ok=True)
-    image.save(path, icc_profile=srgb_icc_profile())
+    image.save(path, icc_profile=srgb_icc_profile(), pnginfo=text)
+
+
+def read_png_recipe(path: Path) -> tuple[GrowthConfig, RenderSettings]:
+    """The growth configuration and render settings embedded by save_render."""
+    recipe = tomllib.loads(_png_text(path, PNG_RECIPE_KEY))
+    return growth_config_from_dict(recipe["growth"]), render_settings_from_dict(recipe["render"])
+
+
+def read_png_provenance(path: Path) -> dict[str, Any]:
+    """The provenance record embedded by save_render."""
+    return json.loads(_png_text(path, PNG_PROVENANCE_KEY))
+
+
+def _png_text(path: Path, key: str) -> str:
+    with Image.open(path) as image:
+        text = getattr(image, "text", {})
+        if key not in text:
+            raise ValueError(f"{path} has no {key} entry; it was not saved by naturans")
+        return text[key]
 
 
 def _background(scene: Scene, style: RenderStyle) -> np.ndarray:

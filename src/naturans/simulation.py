@@ -10,12 +10,18 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from numba import njit, prange
 
 from naturans.config import GrowthConfig, growth_config_from_dict
 from naturans.lattice import array_size, hex_distance, hexagon_mask, row_span
+from naturans.provenance import arrays_hash, content_hash, provenance_record
+
+# changes whenever the same configuration would grow a different crystal
+MODEL_ID = "snowcrystal.gravner-griffeath"
+MODEL_VERSION = "1"
 
 # marks crystal sites in the attached-neighbor count array
 ATTACHED = -1
@@ -38,6 +44,7 @@ class Crystal:
     attach_step: step when each site attached, -1 outside the crystal
     vapor: vapor per site at the end of growth
     boundary_mass: quasi-liquid per site at the end of growth
+    provenance: how the crystal was grown (None for files saved without a record)
     """
 
     config: GrowthConfig
@@ -48,6 +55,7 @@ class Crystal:
     boundary_mass: np.ndarray
     steps: int
     tip_radius: int
+    provenance: dict[str, Any] | None = None
 
     @property
     def total_mass(self) -> float:
@@ -137,6 +145,28 @@ def grow_crystal(
         boundary_mass=boundary_mass,
         steps=step,
         tip_radius=tip_radius,
+        provenance=provenance_record(
+            "grow", config.to_dict(), model={"id": MODEL_ID, "version": MODEL_VERSION}
+        ),
+    )
+
+
+def crystal_hash(crystal: Crystal) -> str:
+    """Content hash of a crystal: its configuration, step count, and fields."""
+    fields = {
+        "attached": crystal.attached,
+        "crystal_mass": crystal.crystal_mass,
+        "attach_step": crystal.attach_step,
+        "vapor": crystal.vapor,
+        "boundary_mass": crystal.boundary_mass,
+    }
+    return content_hash(
+        {
+            "config": crystal.config.to_dict(),
+            "steps": crystal.steps,
+            "tip_radius": crystal.tip_radius,
+            "fields": arrays_hash(fields),
+        }
     )
 
 
@@ -441,6 +471,11 @@ def save_crystal(crystal: Crystal, path: Path) -> None:
         boundary_mass=crystal.boundary_mass,
         steps=crystal.steps,
         tip_radius=crystal.tip_radius,
+        **(
+            {}
+            if crystal.provenance is None
+            else {"provenance_json": json.dumps(crystal.provenance)}
+        ),
     )
 
 
@@ -456,4 +491,9 @@ def load_crystal(path: Path) -> Crystal:
             boundary_mass=archive["boundary_mass"],
             steps=int(archive["steps"]),
             tip_radius=int(archive["tip_radius"]),
+            provenance=(
+                json.loads(str(archive["provenance_json"]))
+                if "provenance_json" in archive
+                else None
+            ),
         )
