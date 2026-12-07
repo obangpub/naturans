@@ -81,9 +81,12 @@ def test_crystal_fields_are_consistent(small_config):
     assert not attached[~hexagon_mask(small_config.domain_radius)].any()
 
 
-def test_result_does_not_depend_on_chunking(small_config):
-    whole = grow_crystal(small_config, chunk_steps=100000)
-    chunked = grow_crystal(small_config, chunk_steps=7)
+@pytest.mark.parametrize("sigma", [0.0, 1e-3])
+def test_result_does_not_depend_on_chunking(small_config, sigma):
+    # the noise is keyed to the step number, so chunking is checked with noise as well
+    config = replace(small_config, sigma=sigma, seed=11)
+    whole = grow_crystal(config, chunk_steps=100000)
+    chunked = grow_crystal(config, chunk_steps=7)
     assert np.array_equal(whole.crystal_mass, chunked.crystal_mass)
     assert np.array_equal(whole.vapor, chunked.vapor)
     assert whole.steps == chunked.steps

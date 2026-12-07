@@ -1,6 +1,6 @@
 # Python API
 
-`import naturans as nat` gives the functions and classes below. The modules they come from hold the lower-level pieces: the simulation (`naturans.simulation`), results (`naturans.results`), recipes (`naturans.recipe`), looks (`naturans.look`), the renderer (`naturans.render`), the cache (`naturans.cache`), and the measures (`naturans.descriptors`).
+`import naturans as nat` gives the functions and classes below. Three steps cover most work: `nat.grow` grows a preset or a recipe; the specimen's `render` and the rendering's `save` make an image; and `nat.explore`, `nat.sweep`, and `nat.describe` find and compare designs. The lower-level pieces live in `naturans.simulation`, `naturans.results`, `naturans.recipe`, `naturans.look`, `naturans.render`, `naturans.cache`, and `naturans.descriptors`.
 
 ## Growing and loading
 

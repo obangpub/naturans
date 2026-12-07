@@ -148,3 +148,26 @@ def test_sweep_gallery_holds_results_sheet_and_an_index_that_regrows_them(tmp_pa
         regrown = nat.grow(recipe_from_dict(entry["recipe"]), cache=False)
         assert result_hash(regrown.result) == result_hash(specimen.result)
         assert growth_config(regrown.recipe) == growth_config(specimen.recipe)
+
+
+# the values that docs/exploration.md quotes, for presets grown to a tip radius of 100 sites:
+# faceting, thin width, median width, boundary dimension, fill fraction
+QUOTED = {
+    "fig02-sectored-plate": (0.92, 87.5, 145.3, 1.01, 0.97),
+    "fig02-stellar-dendrite": (0.55, 11.6, 24.6, 1.15, 0.44),
+    "needle-star": (0.79, 8.8, 11.9, 1.19, 0.23),
+    "wild-fern": (0.44, 5.9, 16.5, 1.33, 0.47),
+    "fern-star": (0.26, 2.4, 12.4, 1.39, 0.37),
+    "lace": (0.43, 1.3, 5.7, 1.39, 0.19),
+}
+
+
+@pytest.mark.parametrize("preset_id", list(QUOTED))
+def test_measures_quoted_in_the_documentation(preset_id):
+    measured = describe(nat.grow(preset_id, stop_radius=100).result)
+    faceting, thin, median, dimension, fill = QUOTED[preset_id]
+    assert measured.faceting == pytest.approx(faceting, abs=0.005)
+    assert measured.thin_width == pytest.approx(thin, abs=0.05)
+    assert measured.median_width == pytest.approx(median, abs=0.05)
+    assert measured.boundary_dimension == pytest.approx(dimension, abs=0.005)
+    assert measured.fill_fraction == pytest.approx(fill, abs=0.005)

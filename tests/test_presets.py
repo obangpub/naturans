@@ -59,7 +59,8 @@ def test_every_preset_reaches_its_scheduled_changes():
 
 
 def test_stored_shape_measures_match_a_regrown_crystal():
-    # the fastest presets; the slow job regrows all of them
+    # two of the fastest presets; regrowing all 36 takes several minutes and is not part of
+    # the suite
     for preset_id in ("fig02-stellar-dendrite", "fig16-noisy-dendrite"):
         preset = get_preset(preset_id)
         grown = measure_morphology(grow_crystal(growth_config(preset.recipe)))
