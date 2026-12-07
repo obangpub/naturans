@@ -413,13 +413,15 @@ def render_settings_to_dict(settings: RenderSettings) -> dict[str, Any]:
     return _SETTINGS_ADAPTER.dump_python(settings, mode="json")
 
 
-def load_render_settings(path: Path) -> RenderSettings:
+def load_render_settings(path: str | Path) -> RenderSettings:
+    path = Path(path)
     with path.open("rb") as file:
         return render_settings_from_dict(tomllib.load(file))
 
 
-def save_render_settings(settings: RenderSettings, path: Path) -> None:
+def save_render_settings(settings: RenderSettings, path: str | Path) -> None:
     """Write every setting, so the file does not depend on the defaults in the code."""
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(tomli_w.dumps(render_settings_to_dict(settings)), encoding="utf-8")
 

@@ -61,21 +61,28 @@ _SMALLEST_HOLE = 2.0
 class Descriptors:
     """Numbers that describe what a structure looks like, measured on its roles.
 
-    extent: tip radius in lattice spacings; duration: steps the run took; sites: sites in it
-    fill_fraction: sites over the sites of the hexagon through the tips
-    boundary_fraction: sites that touch the outside, over all sites
-    boundary_dimension: box-counting dimension of the edge, from 1 (smooth) toward 2 (very
-        branched)
-    faceting: share of the edge (the outside sites next to the structure) that lies on
-        straight runs of flat edge along a lattice axis
-    arm_disagreement: how much the six arms differ after rotating each onto the others,
-        measured on lightly smoothed shapes, from 0 (identical) to 1
-    thin_width, median_width: widths, in lattice spacings, of the thinnest 5 % and of half of
-        the area: opening the shape with a disk of that diameter removes that share of it.
-        Tips hold little area, so they do not pull these down
-    holes, hole_fraction: enclosed holes of at least two sites, and their share of the area
-        inside the outline
-    relief: coefficient of variation of the height role over the structure (None without one)
+    extent, duration, sites
+        Tip radius in lattice spacings, steps the run took, and sites in the structure.
+    fill_fraction
+        Sites over the sites of the hexagon through the tips.
+    boundary_fraction
+        Sites that touch the outside, over all sites.
+    boundary_dimension
+        Box-counting dimension of the edge, from 1 (smooth) toward 2 (very branched).
+    faceting
+        Share of the edge (the outside sites next to the structure) that lies on straight
+        runs of flat edge along a lattice axis.
+    arm_disagreement
+        How much the six arms differ after rotating each onto the others, measured on lightly
+        smoothed shapes, from 0 (identical) to 1.
+    thin_width, median_width
+        Widths, in lattice spacings, of the thinnest 5 % and of half of the area: opening the
+        shape with a disk of that diameter removes that share of it. Tips hold little area,
+        so they do not pull these down.
+    holes, hole_fraction
+        Enclosed holes of at least two sites, and their share of the area inside the outline.
+    relief
+        Coefficient of variation of the height role over the structure (None without one).
     """
 
     extent: float

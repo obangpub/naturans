@@ -175,13 +175,15 @@ def recipe_to_dict(recipe: Recipe) -> dict[str, Any]:
     return document
 
 
-def load_recipe(path: Path) -> Recipe:
+def load_recipe(path: str | Path) -> Recipe:
     """Read a recipe from a .toml or .json file."""
+    path = Path(path)
     return _with_path(path, lambda: recipe_from_dict(_read_document(path)))
 
 
-def save_recipe(recipe: Recipe, path: Path) -> None:
+def save_recipe(recipe: Recipe, path: str | Path) -> None:
     """Write a recipe to a .toml or .json file, with every entry."""
+    path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     document = recipe_to_dict(recipe)
     if path.suffix == ".json":
@@ -192,13 +194,14 @@ def save_recipe(recipe: Recipe, path: Path) -> None:
         raise ValueError(f"{path}: recipes are .toml or .json files")
 
 
-def load_recipe_list(path: Path) -> list[Recipe]:
+def load_recipe_list(path: str | Path) -> list[Recipe]:
     """Read several recipes from one .toml or .json file.
 
     The file has an optional "defaults" table and a list of "recipes". Each recipe lists only
     what differs from the defaults, and the two are merged table by table. Recipe names must
     not repeat.
     """
+    path = Path(path)
 
     def read() -> list[Recipe]:
         document = _read_document(path)

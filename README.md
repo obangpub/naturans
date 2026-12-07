@@ -20,6 +20,10 @@ uv run naturans provenance crystal.png     # the record embedded in the image
 uv run naturans cache                     # grown crystals are cached; --clear empties the cache
 ```
 
+## Documentation
+
+Start with [the first tutorial](docs/tutorials/first-snowflake.md); [the model](docs/model.md), [rendering](docs/rendering.md), and [exploring designs](docs/exploration.md) go deeper. `uv run --group docs sphinx-build docs docs/_build/html` builds the documentation as a website (Python 3.13 or newer).
+
 ## From Python
 
 ```python
