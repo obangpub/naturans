@@ -115,9 +115,10 @@ def render_image(result: FieldResult, settings: RenderSettings) -> np.ndarray:
                     visibility = visibility * (1.0 - covering.outline)
             if isinstance(layer, GlowLayer):
                 _add_glow(image, environment, layer, visibility)
-                continue
-            line = _add_contours(image, environment, layer, visibility)
-            alpha = _over(alpha, line)
+            elif isinstance(layer, ContoursLayer):
+                alpha = _over(alpha, _add_contours(image, environment, layer, visibility))
+            else:
+                raise TypeError(f"no renderer for layer kind {layer.kind!r}")
             continue
         image *= (1.0 - line)[..., None]
         image += linear_rgb(layer.color) * line[..., None]
@@ -226,7 +227,7 @@ def read_image_provenance(path: Path) -> dict[str, Any]:
 def _embedded_text(path: Path, key: str) -> str:
     if path.suffix in (".tif", ".tiff"):
         with tifffile.TiffFile(path) as tiff:
-            description = tiff.pages[0].description
+            description = tiff.pages.first.description
         try:
             text = json.loads(description)
         except (json.JSONDecodeError, TypeError):

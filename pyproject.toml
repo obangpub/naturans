@@ -28,6 +28,7 @@ dev = [
     "pypng>=0.20220715",
     "pytest>=8.3",
     "ruff>=0.9",
+    "ty>=1.0",
 ]
 
 [build-system]
@@ -42,3 +43,14 @@ select = ["E", "F", "I", "B", "UP", "SIM"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.ty.src]
+include = ["src"]
+
+# freetype-py and uharfbuzz are compiled extensions without type information, so their
+# members are invisible to the checker
+[[tool.ty.overrides]]
+include = ["src/naturans/typography.py"]
+
+[tool.ty.overrides.rules]
+missing-attribute = "ignore"

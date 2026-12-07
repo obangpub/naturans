@@ -12,7 +12,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal, cast, get_args
 
 import numpy as np
 
@@ -156,7 +156,8 @@ def save_result(result: FieldResult, path: Path) -> None:
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     arrays = {f"field.{name}": values for name, values in result.fields.items()}
-    np.savez_compressed(path, manifest=json.dumps(manifest), **arrays)
+    # numpy's stubs type every keyword like allow_pickle, so the arrays pass as Any
+    np.savez_compressed(path, manifest=json.dumps(manifest), **cast("dict[str, Any]", arrays))
 
 
 def load_result(path: Path) -> FieldResult:

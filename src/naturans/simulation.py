@@ -19,7 +19,7 @@ from naturans.config import MODEL_ID, MODEL_VERSION, GrowthConfig, growth_config
 from naturans.lattice import array_size, hex_distance, hexagon_mask, row_span
 from naturans.provenance import provenance_record
 from naturans.recipe import recipe_from_growth_config, recipe_to_dict
-from naturans.results import FieldInfo, FieldResult, HexagonalLattice
+from naturans.results import FieldInfo, FieldResult, HexagonalLattice, Role
 
 # marks crystal sites in the attached-neighbor count array
 ATTACHED = -1
@@ -161,7 +161,7 @@ _FIELD_INFO = {
         "scalar", "mass per site (the seed holds 1)", "quasi-liquid at the end of growth"
     ),
 }
-_ROLES = {
+_ROLES: dict[Role, str] = {
     "occupancy": "attached",
     "height": "crystal_mass",
     "growth_time": "attach_step",
@@ -482,22 +482,19 @@ def _advance(
 def save_crystal(crystal: Crystal, path: Path) -> None:
     """Write a crystal and its configuration to a compressed ``.npz`` file."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(
-        path,
-        config_json=json.dumps(crystal.config.to_dict()),
-        attached=crystal.attached,
-        crystal_mass=crystal.crystal_mass,
-        attach_step=crystal.attach_step,
-        vapor=crystal.vapor,
-        boundary_mass=crystal.boundary_mass,
-        steps=crystal.steps,
-        tip_radius=crystal.tip_radius,
-        **(
-            {}
-            if crystal.provenance is None
-            else {"provenance_json": json.dumps(crystal.provenance)}
-        ),
-    )
+    arrays: dict[str, Any] = {
+        "config_json": json.dumps(crystal.config.to_dict()),
+        "attached": crystal.attached,
+        "crystal_mass": crystal.crystal_mass,
+        "attach_step": crystal.attach_step,
+        "vapor": crystal.vapor,
+        "boundary_mass": crystal.boundary_mass,
+        "steps": crystal.steps,
+        "tip_radius": crystal.tip_radius,
+    }
+    if crystal.provenance is not None:
+        arrays["provenance_json"] = json.dumps(crystal.provenance)
+    np.savez_compressed(path, **arrays)
 
 
 def load_crystal(path: Path) -> Crystal:
