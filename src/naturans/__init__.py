@@ -13,7 +13,7 @@ from naturans.api import (
     sweep,
 )
 from naturans.descriptors import Descriptors, describe
-from naturans.fabrication import FabricationCheck, Process, get_process, processes
+from naturans.fabrication import FabricationCheck, Part, Process, get_process, processes
 from naturans.geometry import Shape2D
 from naturans.look import (
     RenderSettings,
@@ -31,6 +31,7 @@ __all__ = [
     "Descriptors",
     "FabricationCheck",
     "Fit",
+    "Part",
     "Process",
     "Recipe",
     "RenderSettings",

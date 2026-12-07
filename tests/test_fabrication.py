@@ -1,8 +1,10 @@
 import dataclasses
+import math
 
 import numpy as np
 import pytest
 from pydantic import ValidationError
+from shapely import Polygon
 
 import naturans as nat
 from naturans.fabrication import Process, check, get_process, processes
@@ -108,6 +110,89 @@ def test_fit_shrinks_the_crystal_until_the_process_can_make_it():
 
 
 def test_fit_reports_failure_when_no_size_down_to_the_limit_works():
-    found = nat.fit("lace", "fdm-0.4mm", 90.0, smallest_radius=120)
+    smaller_lace = nat.api.with_changes(nat.get_preset("lace").recipe, stop_radius=120)
+    found = nat.fit(smaller_lace, "fdm-0.4mm", 90.0, smallest_radius=90)
     assert not found.passed
-    assert [radius for radius, _ in found.tried] == [200, 170, 144, 122]
+    assert [radius for radius, _ in found.tried] == [120, 102]
+
+
+@pytest.fixture(scope="module")
+def fern():
+    # at 60 mm, a crystal of radius 100 has spacings of 0.3 mm: too fine for FDM as it is
+    return nat.grow("fern-star", stop_radius=100)
+
+
+def test_thickening_makes_a_design_printable_and_reports_the_change(fern):
+    part = fern.prepare("fdm-0.4mm", 60.0)
+    assert not part.before.passed and part.after.passed
+    (change,) = part.changes
+    assert change.operation == "thicken" and change.area_added_mm2 > 0.0
+    assert change.area_removed_mm2 == 0.0
+    added = part.prepared.area_mm2 - part.original.area_mm2
+    assert change.area_added_mm2 == pytest.approx(added, rel=1e-6)
+    assert part.after.small_holes == 0
+    report = part.report()
+    assert report.startswith("Prepared for fdm-0.4mm at 60 mm from tip to tip.")
+    assert "Before: cannot be made as it is" in report and report.endswith("After: can be made.")
+
+
+def test_the_original_is_never_changed(fern):
+    part = fern.prepare("fdm-0.4mm", 60.0, frame_mm=1.6, loop_hole_mm=3.0)
+    fresh = fern.outline(60.0)
+    assert part.original.geometry.equals(fresh.geometry)
+    assert part.prepared.geometry.contains(part.original.geometry.buffer(-1e-6))
+
+
+def test_pruning_removes_spurs_but_keeps_every_branch_attached(fern):
+    part = fern.prepare("fdm-0.4mm", 60.0, prune_mm=2.0, thicken=None)
+    (change,) = part.changes
+    assert change.operation == "prune" and change.area_removed_mm2 > 0.0
+    # removing only dead ends leaves the crystal in one piece
+    assert len(part.prepared.geometry.geoms) == 1
+    assert part.prepared.area_mm2 < part.original.area_mm2
+
+
+def test_tapered_thickening_widens_older_parts_more(fern):
+    from naturans.fabrication import _growth_time_at
+    from naturans.render import growth_time
+
+    shape = fern.outline(60.0)
+    times = growth_time(fern.result)
+    near_center = Polygon([(-0.2, -0.2), (0.2, -0.2), (0.2, 0.2), (-0.2, 0.2)])
+    top = shape.geometry.bounds[3]
+    near_tip = Polygon([(-0.2, top - 0.6), (0.2, top - 0.6), (0.2, top - 0.2), (-0.2, top - 0.2)])
+    assert _growth_time_at(fern.result, times, shape, near_center) < 0.05
+    assert _growth_time_at(fern.result, times, shape, near_tip) > 0.95
+    tapered = fern.prepare("fdm-0.4mm", 60.0, thicken="tapered")
+    assert tapered.after.passed and "more for older parts" in tapered.changes[0].description
+
+
+def test_frame_and_loop_are_added_where_stated(fern):
+    part = fern.prepare("fdm-0.4mm", 60.0, frame_mm=1.6, loop_hole_mm=3.0)
+    assert [change.operation for change in part.changes] == ["thicken", "frame", "loop"]
+    left, bottom, right, top = part.prepared.geometry.bounds
+    # the ring passes through the thickened tips, a little beyond the original 30 mm, so no
+    # tip pokes out of it; the loop sits on top of the ring
+    reach = -bottom
+    assert 30.0 <= reach < 30.0 + 0.8
+    assert right == pytest.approx(reach, rel=1e-3) and -left == pytest.approx(reach, rel=1e-3)
+    assert top == pytest.approx(reach + 3.0 + 2 * 0.8, rel=1e-3)
+    assert len(part.prepared.geometry.geoms) == 1
+    holes = [hole for polygon in part.prepared.geometry.geoms for hole in polygon.interiors]
+    assert any(Polygon(hole).area == pytest.approx(math.pi * 1.5**2, rel=0.02) for hole in holes)
+
+
+def test_prepared_parts_save_with_their_record_and_a_comparison(fern, tmp_path):
+    from PIL import Image
+
+    from naturans.geometry import read_svg_metadata
+
+    part = fern.prepare("fdm-0.4mm", 60.0, loop_hole_mm=3.0)
+    _, record = read_svg_metadata(part.save(tmp_path / "fern.svg"))
+    assert record["operation"] == "prepare"
+    assert record["changes"] == [change.description for change in part.changes]
+    assert record["input_provenance"]["outline"]["operation"] == "outline"
+    image = np.asarray(Image.open(part.save_comparison(tmp_path / "fern.png", size=300)))
+    red = (image[..., 0] == 214) & (image[..., 1] == 39)
+    gray = (image[..., 0] == 200) & (image[..., 1] == 200)
+    assert red.any() and gray.any()

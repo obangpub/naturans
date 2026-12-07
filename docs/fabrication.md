@@ -1,6 +1,6 @@
 # Making things
 
-naturans prepares crystals for laser cutting and 3D printing. So far it traces the outline of a crystal, exports it for cutting, and checks whether a process can make it at a given size; extruded and relief parts for printing come next.
+naturans prepares crystals for laser cutting and 3D printing. So far it traces the outline of a crystal, exports it for cutting, checks whether a process can make it at a given size, and prepares it with reported changes when it cannot; extruded and relief parts for printing come next.
 
 ## Outlines for cutting
 
@@ -55,6 +55,34 @@ found.specimen, found.check, found.tried
 naturans fit fern-star --process fdm-0.4mm --diameter 90 --output fern.npz
 ```
 
-Starting from the recipe's own size, `fit` grows the crystal smaller and smaller, each time with a tip radius 85 % of the last, until the check passes or the radius would fall below 40 sites, and reports every size it tried. `fern-star`, for instance, cannot be printed at 90 mm with a 0.4 mm nozzle at its preset tip radius of 200 sites, where the necks are thinner than 0.8 mm, but can be at 122 sites. Some designs need a radius so small that they lose the detail that made them attractive; `lace` still fails at 122 sites.
+Starting from the recipe's own size, `fit` grows the crystal smaller and smaller, each time with a tip radius 85 % of the last, until the check passes or the radius would fall below 40 sites, and reports every size it tried. `fern-star`, for instance, cannot be printed at 90 mm with a 0.4 mm nozzle at its preset tip radius of 200 sites, where the necks are thinner than 0.8 mm, but can be at 122 sites. Some designs need a radius so small that they lose the detail that made them attractive; `lace` still fails at 102 sites.
 
 A crystal grown smaller is a different crystal, not a scaled copy of the larger one: side branches and facets develop with size. Look at it before you make it.
+
+## Preparing a design that is too delicate
+
+To keep the crystal you chose, rather than grow a smaller one, prepare it for the process instead:
+
+```python
+part = flake.prepare("fdm-0.4mm", 90, thicken="uniform", frame_mm=1.6, loop_hole_mm=3)
+print(part.report())
+part.save("ornament.svg")
+part.save_comparison("ornament-changes.png")
+```
+
+```bash
+naturans prepare result.npz ornament.svg --process fdm-0.4mm --diameter 90 --frame 1.6 --loop 3 --comparison ornament-changes.png
+```
+
+The fixes are applied in this order, each only when asked for:
+
+| Fix | What it does |
+| ------- | ------------- |
+| `prune_mm` | Removes narrow spurs shorter than the given length: parts narrower than the narrowest feature, at least as long as it, that touch the sturdy body in one place only, such as thin tips. Narrow necks, which hold a branch to the body at both ends of the narrow part, are kept, so no branch is cut off |
+| `thicken` | Widens the parts that remain too narrow by the smallest amount, in ten steps up to half the narrowest feature, that lets the check pass, and fills the gaps narrower than the smallest hole that the widening closes off. `"uniform"` (the default) widens every narrow part by the same amount; `"tapered"` widens older parts more than young tips, by growth time |
+| `frame_mm` | Adds a ring of the given width through the tips |
+| `loop_hole_mm` | Adds a hanging loop with a hole of the given diameter on top |
+
+The original crystal and its outline are never changed. The report lists the check before and after and every change with the area it added or removed, and the saved SVG carries the same list in its record. The comparison image shows the original in gray, area added in red, and area removed in blue.
+
+How much a design changes depends on how far it is from what the process can make. At 90 mm on FDM with a 0.4 mm nozzle, `lace` needs so much thickening that its delicate branches become noticeably heavier; growing it smaller with `fit`, or choosing a finer process such as resin, may suit it better.

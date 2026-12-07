@@ -230,3 +230,30 @@ def test_processes_check_and_fit(tmp_path, monkeypatch, capsys):
     report = capsys.readouterr().out.splitlines()
     assert report[0].startswith("laser-plywood-3mm, 90 mm: cannot be made as it is")
     assert any("narrower than 3 mm" in line for line in report[1:])
+
+
+def test_prepare_writes_the_part_its_report_and_a_comparison(tmp_path, monkeypatch, capsys):
+    result_path = tmp_path / "fern.npz"
+    _run(monkeypatch, "grow", "fern-star", "--stop-radius", 100, "--output", result_path)
+    capsys.readouterr()
+    svg_path, comparison = tmp_path / "fern.svg", tmp_path / "fern.png"
+    _run(
+        monkeypatch,
+        "prepare",
+        result_path,
+        svg_path,
+        "--process",
+        "fdm-0.4mm",
+        "--diameter",
+        60,
+        "--loop",
+        3,
+        "--comparison",
+        comparison,
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Prepared for fdm-0.4mm at 60 mm from tip to tip."
+    assert lines[1].startswith("Before: cannot be made as it is")
+    assert lines[-3] == "After: can be made."
+    assert lines[-2:] == [str(svg_path), str(comparison)]
+    assert svg_path.is_file() and comparison.is_file()

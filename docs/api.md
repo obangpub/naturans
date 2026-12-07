@@ -36,6 +36,8 @@
 .. autofunction:: naturans.get_process
 .. autoclass:: naturans.Process
 .. autoclass:: naturans.FabricationCheck
+.. autoclass:: naturans.Part
+   :members: report, save, save_comparison
 ```
 
 ## Presets, recipes, and looks

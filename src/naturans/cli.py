@@ -17,7 +17,7 @@ from naturans.explore import (
     preset_candidates,
     write_specimen_gallery,
 )
-from naturans.fabrication import FabricationCheck, check, get_process, processes
+from naturans.fabrication import FabricationCheck, check, get_process, prepare, processes
 from naturans.geometry import outline
 from naturans.look import get_look, load_render_settings, looks, save_render_settings
 from naturans.presets import get_preset, presets
@@ -117,6 +117,22 @@ def main() -> None:
     fit_command.add_argument("--diameter", type=float, required=True, help="tip to tip, in mm")
     fit_command.add_argument("--output", type=Path, help="result file for the crystal found")
     fit_command.set_defaults(run=_fit)
+
+    prepare_command = commands.add_parser(
+        "prepare", help="prepare a grown crystal for a process and write it as an SVG"
+    )
+    prepare_command.add_argument("result", type=Path, help="result or crystal file")
+    prepare_command.add_argument("svg", type=Path)
+    prepare_command.add_argument("--process", required=True, help="process profile id")
+    prepare_command.add_argument("--diameter", type=float, required=True, help="tip to tip, mm")
+    prepare_command.add_argument("--prune", type=float, help="remove narrow spurs shorter, mm")
+    prepare_command.add_argument(
+        "--thicken", choices=["uniform", "tapered", "none"], default="uniform"
+    )
+    prepare_command.add_argument("--frame", type=float, help="ring through the tips, width mm")
+    prepare_command.add_argument("--loop", type=float, help="hanging loop, hole diameter mm")
+    prepare_command.add_argument("--comparison", type=Path, help="PNG comparing the changes")
+    prepare_command.set_defaults(run=_prepare)
 
     list_presets = commands.add_parser("presets", help="list the presets")
     list_presets.set_defaults(run=_list_presets)
@@ -285,6 +301,23 @@ def _fit(arguments: argparse.Namespace) -> None:
     if arguments.output:
         save_result(found.specimen.result, arguments.output)
         print(arguments.output)
+
+
+def _prepare(arguments: argparse.Namespace) -> None:
+    part = prepare(
+        load_result(arguments.result),
+        get_process(arguments.process),
+        arguments.diameter,
+        prune_mm=arguments.prune,
+        thicken=None if arguments.thicken == "none" else arguments.thicken,
+        frame_mm=arguments.frame,
+        loop_hole_mm=arguments.loop,
+    )
+    part.save(arguments.svg)
+    print(part.report())
+    print(arguments.svg)
+    if arguments.comparison:
+        print(part.save_comparison(arguments.comparison))
 
 
 if __name__ == "__main__":

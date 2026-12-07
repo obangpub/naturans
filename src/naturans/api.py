@@ -20,9 +20,11 @@ from naturans.explore import perturbed_candidates
 from naturans.fabrication import (
     THIN_TOLERANCE,
     FabricationCheck,
+    Part,
     Process,
     check,
     get_process,
+    prepare,
 )
 from naturans.geometry import Shape2D, outline
 from naturans.look import RenderSettings, get_look, load_render_settings
@@ -85,6 +87,11 @@ class Specimen:
         """Check the outline at diameter_mm against a process profile (see fabrication.py)."""
         profile = get_process(process) if isinstance(process, str) else process
         return check(self.outline(diameter_mm), profile, thin_tolerance)
+
+    def prepare(self, process: str | Process, diameter_mm: float, **fixes: Any) -> Part:
+        """Prepare the outline for a process, with the fixes named in fabrication.prepare."""
+        profile = get_process(process) if isinstance(process, str) else process
+        return prepare(self.result, profile, diameter_mm, **fixes)
 
     def save(self, path: str | Path) -> Path:
         """Save the result as an .npz result file, or the recipe as a .toml or .json file."""
