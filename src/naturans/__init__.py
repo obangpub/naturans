@@ -2,6 +2,7 @@
 
 from naturans.api import Rendering, Specimen, Sweep, explore, grow, load, provenance, sweep
 from naturans.descriptors import Descriptors, describe
+from naturans.geometry import Shape2D
 from naturans.look import (
     RenderSettings,
     get_look,
@@ -19,6 +20,7 @@ __all__ = [
     "Recipe",
     "RenderSettings",
     "Rendering",
+    "Shape2D",
     "Specimen",
     "Sweep",
     "describe",

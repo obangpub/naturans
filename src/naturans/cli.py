@@ -17,6 +17,7 @@ from naturans.explore import (
     preset_candidates,
     write_specimen_gallery,
 )
+from naturans.geometry import outline
 from naturans.look import get_look, load_render_settings, looks, save_render_settings
 from naturans.presets import get_preset, presets
 from naturans.recipe import growth_config, load_recipe, load_recipe_list, save_recipe
@@ -89,6 +90,12 @@ def main() -> None:
 
     list_looks = commands.add_parser("looks", help="list the named looks")
     list_looks.set_defaults(run=_list_looks)
+
+    cut = commands.add_parser("outline", help="write the outline of a grown crystal as an SVG")
+    cut.add_argument("result", type=Path, help="result or crystal file")
+    cut.add_argument("svg", type=Path)
+    cut.add_argument("--diameter", type=float, required=True, help="tip-to-tip size in mm")
+    cut.set_defaults(run=_outline)
 
     list_presets = commands.add_parser("presets", help="list the presets")
     list_presets.set_defaults(run=_list_presets)
@@ -212,6 +219,13 @@ def _parse_vary(item: str) -> tuple[str, list[float]]:
         start, stop, count = text.split(":")
         return name, [float(value) for value in np.linspace(float(start), float(stop), int(count))]
     return name, [float(value) for value in text.split(",")]
+
+
+def _outline(arguments: argparse.Namespace) -> None:
+    shape = outline(load_result(arguments.result), arguments.diameter)
+    shape.save(arguments.svg)
+    width, height = shape.size_mm
+    print(f"{arguments.svg}: {width:.1f} x {height:.1f} mm, {shape.area_mm2:.0f} square mm")
 
 
 if __name__ == "__main__":

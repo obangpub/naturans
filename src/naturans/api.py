@@ -17,6 +17,7 @@ from PIL import Image
 from naturans.cache import grow_result
 from naturans.config import GrowthConfig
 from naturans.explore import perturbed_candidates
+from naturans.geometry import Shape2D, outline
 from naturans.look import RenderSettings, get_look, load_render_settings
 from naturans.presets import DOMAIN_RATIO, Preset, get_preset
 from naturans.raster import encode_srgb8
@@ -63,6 +64,10 @@ class Specimen:
         if size is not None:
             settings = replace(settings, size=size)
         return Rendering(self, settings, render_image(self.result, settings))
+
+    def outline(self, diameter_mm: float) -> Shape2D:
+        """The outline of the specimen, scaled to diameter_mm from tip to tip."""
+        return outline(self.result, diameter_mm)
 
     def save(self, path: str | Path) -> Path:
         """Save the result as an .npz result file, or the recipe as a .toml or .json file."""

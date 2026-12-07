@@ -193,3 +193,13 @@ def test_sweep_writes_a_grid_gallery(tmp_path, monkeypatch, capsys):
     assert sorted(path.name for path in (gallery / "results").iterdir()) == sorted(
         f"{name}.npz" for name in names
     )
+
+
+def test_outline_writes_a_cutting_svg(tmp_path, monkeypatch, capsys):
+    result_path = tmp_path / "lace.npz"
+    _run(monkeypatch, "grow", "lace", "--stop-radius", 30, "--output", result_path)
+    capsys.readouterr()
+    svg_path = tmp_path / "lace.svg"
+    _run(monkeypatch, "outline", result_path, svg_path, "--diameter", 80)
+    assert capsys.readouterr().out.startswith(f"{svg_path}: 69.3 x 80.0 mm")
+    assert svg_path.is_file()

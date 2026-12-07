@@ -15,6 +15,7 @@ dependencies = [
     "platformdirs>=4.3",
     "pydantic>=2.14.4",
     "scipy>=1.14",
+    "shapely>=2.1",
     "tifffile>=2025.1",
     "tomli-w>=1.2.0",
     "uharfbuzz>=0.57.0",
