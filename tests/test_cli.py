@@ -121,3 +121,12 @@ def test_presets_are_listed_and_written_as_editable_recipes(tmp_path, monkeypatc
     assert recipe.name == "fig02-stellar-dendrite"
     assert recipe.model.parameters.beta == 1.6
     assert recipe.model.numerics.stop_radius == 200
+
+
+def test_grow_takes_a_preset_id_with_seed_and_size(tmp_path, monkeypatch):
+    path = tmp_path / "lace.npz"
+    _run(monkeypatch, "grow", "lace", "--seed", 4, "--stop-radius", 30, "--output", path)
+    result = load_result(path)
+    assert result.recipe["name"] == "lace"
+    assert result.recipe["model"]["seed"] == 4
+    assert result.extent == 30

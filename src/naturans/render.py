@@ -89,13 +89,19 @@ def render_image(result: FieldResult, settings: RenderSettings) -> np.ndarray:
 
 
 def save_render(result: FieldResult, settings: RenderSettings, path: Path) -> None:
-    """Render a result and save it as an 8-bit sRGB PNG with an embedded ICC profile.
+    """Render a result and save it as an 8-bit sRGB PNG; see write_png."""
+    write_png(result, settings, render_image(result, settings), path)
+
+
+def write_png(
+    result: FieldResult, settings: RenderSettings, linear: np.ndarray, path: Path
+) -> None:
+    """Save a linear-light render of a result as an 8-bit sRGB PNG with an ICC profile.
 
     The file also carries its recipe, the model run and the render settings, from which the
     same image can be made again, and a provenance record of the render and of the model run
     before it.
     """
-    linear = render_image(result, settings)
     image = encode_srgb8(linear, settings.output.dither_seed)
     settings_document = render_settings_to_dict(settings)
     recipe = {**result.recipe, "render": settings_document}

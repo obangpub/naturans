@@ -1,0 +1,199 @@
+"""The high-level API: grow a specimen, render it, save it, load it again, and explore around it.
+
+A specimen is one grown structure together with the recipe that grew it. Everything here is a
+thin layer over the recipe, simulation, results, and render modules, so the recipe a specimen
+carries always reproduces it.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+from PIL import Image
+
+from naturans.config import GrowthConfig
+from naturans.explore import perturbed_candidates
+from naturans.look import RenderSettings, load_render_settings
+from naturans.presets import DOMAIN_RATIO, Preset, get_preset
+from naturans.raster import encode_srgb8
+from naturans.recipe import (
+    Recipe,
+    growth_config,
+    load_recipe,
+    recipe_from_dict,
+    recipe_from_growth_config,
+    save_recipe,
+)
+from naturans.render import (
+    read_png_provenance,
+    read_png_recipe,
+    render_image,
+    write_png,
+)
+from naturans.results import FieldResult, load_result, save_result
+from naturans.simulation import crystal_result, grow_crystal
+
+RecipeSource = str | Path | Recipe | Preset
+LookSource = RenderSettings | str | Path | None
+_RECIPE_SUFFIXES = (".toml", ".json")
+
+
+@dataclass(frozen=True, eq=False)
+class Specimen:
+    """A grown structure and the recipe that grew it."""
+
+    recipe: Recipe
+    result: FieldResult
+
+    @property
+    def name(self) -> str:
+        return self.recipe.name
+
+    def render(self, look: LookSource = None, size: int | None = None) -> "Rendering":
+        """Render with a look: the recipe's own by default, or settings, or a settings file.
+
+        size, if given, replaces the look's canvas size.
+        """
+        settings = _look(look, self.recipe.render)
+        if size is not None:
+            settings = replace(settings, size=size)
+        return Rendering(self, settings, render_image(self.result, settings))
+
+    def save(self, path: str | Path) -> Path:
+        """Save the result as an .npz result file, or the recipe as a .toml or .json file."""
+        path = Path(path)
+        if path.suffix == ".npz":
+            save_result(self.result, path)
+        elif path.suffix in _RECIPE_SUFFIXES:
+            save_recipe(self.recipe, path)
+        else:
+            raise ValueError(f"{path}: a specimen saves as .npz, .toml, or .json")
+        return path
+
+
+@dataclass(frozen=True, eq=False)
+class Rendering:
+    """A rendered specimen, in linear light, with the settings that made it."""
+
+    specimen: Specimen
+    settings: RenderSettings
+    linear: np.ndarray
+
+    def image(self) -> Image.Image:
+        """The 8-bit sRGB image, dithered with the look's seed, as in a saved file."""
+        return encode_srgb8(self.linear, self.settings.output.dither_seed)
+
+    def save(self, path: str | Path) -> Path:
+        """Save as PNG, with the recipe and provenance embedded."""
+        path = Path(path)
+        if path.suffix != ".png":
+            raise ValueError(f"{path}: renderings are saved as .png")
+        write_png(self.specimen.result, self.settings, self.linear, path)
+        return path
+
+
+def grow(
+    source: RecipeSource,
+    *,
+    seed: int | None = None,
+    stop_radius: int | None = None,
+    progress: Callable[[int, int], None] | None = None,
+) -> Specimen:
+    """Grow a specimen from a preset id, a recipe file, a Recipe, or a Preset.
+
+    seed replaces the recipe's seed. stop_radius grows the crystal to another size, with a
+    domain DOMAIN_RATIO times as large. progress(step, tip_radius) is called as it grows.
+    """
+    recipe = with_changes(as_recipe(source), seed=seed, stop_radius=stop_radius)
+    crystal = grow_crystal(growth_config(recipe), progress=progress)
+    return Specimen(recipe, crystal_result(crystal))
+
+
+def load(path: str | Path) -> Specimen:
+    """Load a specimen from a result file (.npz), or regrow it from a recipe or a PNG image."""
+    path = Path(path)
+    if path.suffix == ".npz":
+        result = load_result(path)
+        return Specimen(recipe_from_dict(dict(result.recipe)), result)
+    if path.suffix == ".png":
+        return grow(read_png_recipe(path))
+    if path.suffix in _RECIPE_SUFFIXES:
+        return grow(load_recipe(path))
+    raise ValueError(f"{path}: specimens load from .npz, .png, .toml, or .json files")
+
+
+def provenance(path: str | Path) -> dict[str, Any] | None:
+    """The provenance record in a PNG image or a result file (None for older files)."""
+    path = Path(path)
+    if path.suffix == ".png":
+        return read_png_provenance(path)
+    if path.suffix == ".npz":
+        return load_result(path).provenance
+    raise ValueError(f"{path}: provenance is read from .png or .npz files")
+
+
+def explore(
+    around: RecipeSource,
+    *,
+    count: int = 12,
+    spread: float = 0.2,
+    seed: int = 0,
+    stop_radius: int | None = None,
+    progress: Callable[[int, int, Specimen], None] | None = None,
+) -> list[Specimen]:
+    """Grow the base design and count - 1 random neighbors of it.
+
+    Each neighbor multiplies ρ and the kinetic parameters by random factors up to exp(spread),
+    drawn with the given seed, so the same call returns the same neighbors. progress(number,
+    count, specimen) is called after each one.
+    """
+    base = with_changes(as_recipe(around), stop_radius=stop_radius)
+    specimens = []
+    configs: list[GrowthConfig] = perturbed_candidates(growth_config(base), count, spread, seed)
+    for number, config in enumerate(configs, start=1):
+        specimen = grow(recipe_from_growth_config(config, render=base.render))
+        specimens.append(specimen)
+        if progress is not None:
+            progress(number, len(configs), specimen)
+    return specimens
+
+
+def as_recipe(source: RecipeSource) -> Recipe:
+    """A recipe from a preset id, a recipe file path, a Recipe, or a Preset."""
+    if isinstance(source, Recipe):
+        return source
+    if isinstance(source, Preset):
+        return source.recipe
+    path = Path(source)
+    if path.suffix in _RECIPE_SUFFIXES:
+        return load_recipe(path)
+    if isinstance(source, str):
+        return get_preset(source).recipe
+    raise ValueError(f"{source}: expected a preset id, a recipe file, or a Recipe")
+
+
+def with_changes(
+    recipe: Recipe, *, seed: int | None = None, stop_radius: int | None = None
+) -> Recipe:
+    """The recipe with another seed or size. A new size brings a proportional domain."""
+    model = recipe.model
+    if seed is not None:
+        model = replace(model, seed=seed)
+    if stop_radius is not None:
+        numerics = replace(
+            model.numerics,
+            stop_radius=stop_radius,
+            domain_radius=round(stop_radius * DOMAIN_RATIO),
+        )
+        model = replace(model, numerics=numerics)
+    return replace(recipe, model=model)
+
+
+def _look(look: LookSource, default: RenderSettings) -> RenderSettings:
+    if look is None:
+        return default
+    if isinstance(look, RenderSettings):
+        return look
+    return load_render_settings(Path(look))

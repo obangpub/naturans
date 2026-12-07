@@ -8,6 +8,7 @@ from pathlib import Path
 
 from PIL import Image
 
+from naturans.api import as_recipe, with_changes
 from naturans.explore import grow_gallery, perturbed_candidates, preset_candidates
 from naturans.look import RenderSettings, load_render_settings, save_render_settings
 from naturans.presets import get_preset, presets
@@ -23,8 +24,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="naturans", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    grow = commands.add_parser("grow", help="grow the crystal of a recipe")
-    grow.add_argument("recipe", type=Path, help="recipe file (.toml or .json)")
+    grow = commands.add_parser("grow", help="grow the crystal of a preset or a recipe")
+    grow.add_argument("source", help="preset id, or recipe file (.toml or .json)")
+    grow.add_argument("--seed", type=int, help="replace the recipe's seed")
+    grow.add_argument("--stop-radius", type=int, help="grow to this tip radius instead")
     grow.add_argument("--output", type=Path, help="result file (default output/runs/<name>.npz)")
     grow.set_defaults(run=_grow)
 
@@ -82,7 +85,10 @@ def main() -> None:
 
 
 def _grow(arguments: argparse.Namespace) -> None:
-    config = growth_config(load_recipe(arguments.recipe))
+    recipe = with_changes(
+        as_recipe(arguments.source), seed=arguments.seed, stop_radius=arguments.stop_radius
+    )
+    config = growth_config(recipe)
     output = arguments.output or Path("output") / "runs" / f"{config.name}.npz"
     crystal = grow_crystal(config, progress=_log_progress)
     save_result(crystal_result(crystal), output)

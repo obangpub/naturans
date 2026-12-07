@@ -19,6 +19,17 @@ uv run naturans render gallery/crystals/fig02-stellar-dendrite.npz crystal.png -
 uv run naturans provenance crystal.png     # the record embedded in the image
 ```
 
+## From Python
+
+```python
+import naturans as nat
+
+flake = nat.grow("lace", seed=3)          # a preset id, a recipe file, or a Recipe
+flake.render(size=2048).save("lace.png")  # the image carries its recipe and provenance
+again = nat.load("lace.png")              # grows the same crystal again from the image
+gallery = nat.explore("fern-star", count=12, seed=1)
+```
+
 ## License
 
 BSD 3-Clause (see `LICENSE`). The fonts in `src/naturans/fonts`, Cormorant Garamond and EB Garamond, are under the SIL Open Font License 1.1, with the license texts alongside them.
