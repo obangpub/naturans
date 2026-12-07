@@ -1,6 +1,6 @@
 # Rendering
 
-naturans renders a model result in three stages. The renderer (`src/naturans/render.py`) reads the fields that the result binds to standard roles and composites the layers of a look into a linear-light floating-point image. The export converts that image to 8-bit sRGB only at the end and embeds the recipe and a provenance record in the file. The look itself is data (`src/naturans/look.py`), so every setting that shapes an image can be saved, edited, and read back from the image.
+naturans renders a model result in three stages. The renderer (`src/naturans/render.py`) reads the fields that the result binds to standard roles and composites the layers of a look into a linear-light floating-point image. The export converts that image to 8- or 16-bit sRGB only at the end, as PNG or TIFF, and embeds the recipe and a provenance record in the file. The look itself is data (`src/naturans/look.py`), so every setting that shapes an image can be saved, edited, and read back from the image.
 
 ## Roles
 
@@ -39,11 +39,11 @@ Unknown entries, values of the wrong type, and values outside their range are re
 | Section | Entries |
 | ------- | ------------- |
 | `size` | Side of the square canvas, in pixels |
-| `background` | Radial gradient: inner and outer color, and the distance at which the outer color is reached |
+| `background` | A radial gradient (inner and outer color, and the distance at which the outer color is reached), or `kind = "transparent"` for an image with an alpha channel |
 | `view` | Tip-to-tip diameter of the structure as a fraction of the canvas, its center, and its rotation (the default points a branch straight up) |
 | `layers` | Glow, contours, and material layers, composited in order |
 | `post` | Bloom radius and strength, and exposure |
-| `output` | Seed of the dither applied when exporting to 8 bits |
+| `output` | Bits per channel (8 or 16) and the seed of the dither applied when exporting to 8 bits |
 
 ### Compositing order
 
@@ -80,13 +80,13 @@ Both environment layers fade out between 72 % and 96 % of the inner radius of th
 
 ## Post effects
 
-A weak bloom (by default 6 % strength, with a radius of 0.4 % of the canvas width) softens the brightest highlights. The image is then scaled by the exposure, and values above 0.8 are compressed smoothly toward 1 instead of being clipped.
+A weak bloom (by default 6 % strength, with a radius of 0.4 % of the canvas width) softens the brightest highlights. Once its radius reaches 4 pixels, the bloom is computed on a copy of the image reduced so that the radius is about 2 pixels, then scaled back up; at 4096 pixels this saves about a quarter of the render time and changes no pixel by more than one level of 255. The image is then scaled by the exposure, and values above 0.8 are compressed smoothly toward 1 instead of being clipped.
 
 ## Export
 
-`save_render` writes an 8-bit sRGB PNG. The conversion adds a seeded dither of up to one level, the sum of two uniform random values, which hides banding in dark gradients; the seed is part of the look. The embedded sRGB ICC profile carries a fixed date. The same result and look therefore always give the same file, byte for byte, on the same software.
+`save_render` writes an sRGB PNG or TIFF, chosen by the file suffix, with 8 or 16 bits per channel as the look's `output` section says. An 8-bit conversion adds a seeded dither of up to one level, the sum of two uniform random values, which hides banding in dark gradients; the seed is part of the look. A 16-bit conversion rounds without dither. With a transparent background the file holds straight (unpremultiplied) RGBA, with the alpha stored linearly. Every file embeds an sRGB ICC profile with a fixed date, so the same result and look always give the same file, byte for byte, on the same software. At 4096 pixels a render takes about 17 s and saving it about 1.5 to 4 s on an 8-thread laptop processor.
 
-Each file carries two text entries:
+Each file carries two entries, as PNG text entries or, in a TIFF, as a JSON object in the image description:
 
 | Entry | Contents |
 | ------- | ------------- |
@@ -97,12 +97,12 @@ Each file carries two text entries:
 
 ## Verification
 
-The test suite renders three presets, grown to a tip radius of 60 sites, at 256 pixels with the default look and compares them with stored images: no pixel may differ by more than 2 levels of 255, and the mean difference may not exceed 0.1 levels. Other tests check that the view places and sizes the structure as stated, that environment layers listed before the material change only the background, that the order of layers is respected, that renaming a result's fields leaves the image unchanged as long as the roles are bound, and that the growth-time tint makes the first growth warmer than the last.
+The test suite renders three presets, grown to a tip radius of 60 sites, at 256 pixels with the default look, and one of them also at 1024 pixels, where the bloom is computed on a reduced image; it compares them with stored images, the 1024-pixel one made with the bloom computed at full size: no pixel may differ by more than 2 levels of 255, and the mean difference may not exceed 0.1 levels. Other tests check that the view places and sizes the structure as stated, that environment layers listed before the material change only the background, that the order of layers is respected, that renaming a result's fields leaves the image unchanged as long as the roles are bound, and that the growth-time tint makes the first growth warmer than the last.
 
 ## Limitations
 
 - **One material.** The dark-field ice material is the only one so far.
-- **Eight bits, no transparency.** Exports are 8-bit RGB with an opaque background.
+- **Memory at large sizes.** A render holds the whole canvas in memory: about 1.7 GB at 4096 pixels. It grows with the square of the size, so an 8192-pixel render would need about four times as much.
 - **Lattice scale.** Features one or two sites wide are smoothed away on purpose; they come from the lattice, not from the physics.
 
 ## References

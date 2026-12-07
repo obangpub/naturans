@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import tifffile
 import tomli_w
 from PIL import Image
 from PIL.PngImagePlugin import PngInfo
@@ -34,7 +35,7 @@ from naturans.look import (
     render_settings_to_dict,
 )
 from naturans.provenance import provenance_record
-from naturans.raster import encode_srgb8, srgb_icc_profile
+from naturans.raster import encode_srgb8, encode_srgb16, srgb_icc_profile, write_png16
 from naturans.recipe import Recipe, recipe_from_dict
 from naturans.results import FieldResult, result_hash
 
@@ -57,9 +58,17 @@ def viewport_for(result: FieldResult, settings: RenderSettings) -> Viewport:
 
 
 def render_image(result: FieldResult, settings: RenderSettings) -> np.ndarray:
-    """Render the result as a linear-light float32 RGB image of settings.size pixels."""
+    """Render the result as a linear-light float32 image of settings.size pixels.
+
+    The image is RGB, or premultiplied RGBA when the background is transparent. Material and
+    contour layers build up the alpha as they cover the canvas, and the alpha is then raised
+    to at least the brightest channel, so that light added by glow, bloom, and scattering
+    stays visible over whatever the image is placed on.
+    """
     viewport = viewport_for(result, settings)
     image = _background(settings.size, settings.view.center, settings.background)
+    transparent = settings.background.kind == "transparent"
+    alpha = np.zeros((settings.size, settings.size), dtype=np.float32) if transparent else None
     # materials are shaded first, because environment layers listed before a material are
     # hidden where it covers the structure
     materials = {
@@ -73,71 +82,127 @@ def render_image(result: FieldResult, settings: RenderSettings) -> np.ndarray:
             rgb, opacity, _ = materials.pop(index)
             image *= (1.0 - opacity)[..., None]
             image += rgb
+            if alpha is not None:
+                alpha = alpha * (1.0 - opacity) + opacity
             continue
         visibility = np.ones((settings.size, settings.size), dtype=np.float32)
-        for later, (_, _, alpha) in materials.items():
+        for later, (_, _, outline) in materials.items():
             if later > index:
-                visibility = visibility * (1.0 - alpha)
+                visibility = visibility * (1.0 - outline)
         if isinstance(layer, GlowLayer):
             _add_glow(image, environment, layer, visibility)
         elif isinstance(layer, ContoursLayer):
-            _add_contours(image, environment, layer, visibility)
+            line = _add_contours(image, environment, layer, visibility)
+            if alpha is not None:
+                alpha = alpha * (1.0 - line) + line
     del environment
     _add_bloom(image, settings.size, settings.post)
     image *= settings.post.exposure
-    return _soft_clip(image)
+    rgb = _soft_clip(image)
+    if alpha is None:
+        return rgb
+    alpha = np.clip(np.maximum(alpha, rgb.max(axis=2)), 0.0, 1.0)
+    return np.concatenate([rgb, alpha[..., None]], axis=2).astype(np.float32)
+
+
+IMAGE_SUFFIXES = (".png", ".tif", ".tiff")
 
 
 def save_render(result: FieldResult, settings: RenderSettings, path: Path) -> None:
-    """Render a result and save it as an 8-bit sRGB PNG; see write_png."""
-    write_png(result, settings, render_image(result, settings), path)
+    """Render a result and save it as an image file; see write_image."""
+    write_image(result, settings, render_image(result, settings), path)
 
 
-def write_png(
+def write_image(
     result: FieldResult, settings: RenderSettings, linear: np.ndarray, path: Path
 ) -> None:
-    """Save a linear-light render of a result as an 8-bit sRGB PNG with an ICC profile.
+    """Save a render as an sRGB PNG or TIFF, by the suffix of path, with an ICC profile.
 
-    The file also carries its recipe, the model run and the render settings, from which the
-    same image can be made again, and a provenance record of the render and of the model run
-    before it.
+    The look's output section sets 8 or 16 bits per channel; 8-bit images are dithered with
+    its seed. A transparent background gives straight RGBA. The file also carries its recipe,
+    the model run and the render settings, from which the same image can be made again, and a
+    provenance record of the render and of the model run before it: in PNG text entries, or in
+    the TIFF image description as JSON.
     """
-    image = encode_srgb8(linear, settings.output.dither_seed)
+    if path.suffix not in IMAGE_SUFFIXES:
+        raise ValueError(f"{path}: images are saved as .png, .tif, or .tiff")
     settings_document = render_settings_to_dict(settings)
-    recipe = {**result.recipe, "render": settings_document}
-    provenance = provenance_record(
-        "render",
-        settings_document,
-        inputs={"result": result_hash(result)},
-        input_provenance={"result": result.provenance},
+    recipe = tomli_w.dumps({**result.recipe, "render": settings_document})
+    provenance = json.dumps(
+        provenance_record(
+            "render",
+            settings_document,
+            inputs={"result": result_hash(result)},
+            input_provenance={"result": result.provenance},
+        ),
+        indent=2,
     )
-    text = PngInfo()
-    text.add_itxt(PNG_RECIPE_KEY, tomli_w.dumps(recipe), zip=True)
-    text.add_itxt(PNG_PROVENANCE_KEY, json.dumps(provenance, indent=2), zip=True)
+    bit_depth = settings.output.bit_depth
+    pixels = (
+        np.asarray(encode_srgb8(linear, settings.output.dither_seed))
+        if bit_depth == 8
+        else encode_srgb16(linear)
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
-    image.save(path, icc_profile=srgb_icc_profile(), pnginfo=text)
+    if path.suffix == ".png":
+        _write_png(path, pixels, {PNG_RECIPE_KEY: recipe, PNG_PROVENANCE_KEY: provenance})
+    else:
+        description = json.dumps({PNG_RECIPE_KEY: recipe, PNG_PROVENANCE_KEY: provenance})
+        tifffile.imwrite(
+            path,
+            pixels,
+            photometric="rgb",
+            extrasamples=["unassalpha"] if pixels.shape[-1] == 4 else None,
+            compression="zlib",
+            predictor=True,
+            iccprofile=srgb_icc_profile(),
+            description=description,
+            metadata=None,
+            software=None,
+        )
 
 
-def read_png_recipe(path: Path) -> Recipe:
-    """The recipe embedded by save_render."""
-    return recipe_from_dict(tomllib.loads(_png_text(path, PNG_RECIPE_KEY)))
+def _write_png(path: Path, pixels: np.ndarray, text: dict[str, str]) -> None:
+    if pixels.dtype == np.uint16:
+        write_png16(path, pixels, srgb_icc_profile(), text)
+        return
+    info = PngInfo()
+    for key, value in text.items():
+        info.add_itxt(key, value, zip=True)
+    mode = "RGBA" if pixels.shape[-1] == 4 else "RGB"
+    Image.fromarray(pixels, mode=mode).save(path, icc_profile=srgb_icc_profile(), pnginfo=info)
 
 
-def read_png_provenance(path: Path) -> dict[str, Any]:
-    """The provenance record embedded by save_render."""
-    return json.loads(_png_text(path, PNG_PROVENANCE_KEY))
+def read_image_recipe(path: Path) -> Recipe:
+    """The recipe embedded by write_image in a PNG or TIFF file."""
+    return recipe_from_dict(tomllib.loads(_embedded_text(path, PNG_RECIPE_KEY)))
 
 
-def _png_text(path: Path, key: str) -> str:
-    with Image.open(path) as image:
-        text = getattr(image, "text", {})
-        if key not in text:
-            raise ValueError(f"{path} has no {key} entry; it was not saved by naturans")
-        return text[key]
+def read_image_provenance(path: Path) -> dict[str, Any]:
+    """The provenance record embedded by write_image in a PNG or TIFF file."""
+    return json.loads(_embedded_text(path, PNG_PROVENANCE_KEY))
+
+
+def _embedded_text(path: Path, key: str) -> str:
+    if path.suffix in (".tif", ".tiff"):
+        with tifffile.TiffFile(path) as tiff:
+            description = tiff.pages[0].description
+        try:
+            text = json.loads(description)
+        except (json.JSONDecodeError, TypeError):
+            text = {}
+    else:
+        with Image.open(path) as image:
+            text = getattr(image, "text", {})
+    if key not in text:
+        raise ValueError(f"{path} has no {key} entry; it was not saved by naturans")
+    return text[key]
 
 
 def _background(size: int, center: tuple[float, float], background: Background) -> np.ndarray:
-    """Radial gradient centered on the structure, darkest at the far corners."""
+    """Radial gradient centered on the structure, darkest at the far corners; black if none."""
+    if background.kind == "transparent":
+        return np.zeros((size, size, 3), dtype=np.float32)
     center_x, center_y = center
     cols = (np.arange(size, dtype=np.float32) / (size - 1) - center_x)[None, :]
     rows = (np.arange(size, dtype=np.float32) / (size - 1) - center_y)[:, None]
@@ -167,7 +232,9 @@ def _material(
         resample_to_image(mass * attached / reference_mass, viewport), sigma
     )
 
-    half_edge = 0.5 * layer.edge_softness / (1.5 * pixels_per_site)
+    # the outline ramp is centered on half coverage; capped at half its width, it never
+    # reaches empty canvas, however small the sites are on screen
+    half_edge = min(0.5 * layer.edge_softness / (1.5 * pixels_per_site), 0.5)
     alpha = smoothstep(0.5 - half_edge, 0.5 + half_edge, coverage)
     # divide by coverage so the soft outline does not look like thin ice
     thickness = np.clip(height / np.maximum(coverage, 0.35), 0.0, 1.3)
@@ -318,8 +385,8 @@ def _add_glow(
 
 def _add_contours(
     image: np.ndarray, environment: _EnvironmentCache, layer: ContoursLayer, visibility: np.ndarray
-) -> None:
-    """Draw lines of equal depletion over the image."""
+) -> np.ndarray:
+    """Draw lines of equal depletion over the image, and return their coverage."""
     relative, window = environment.fields()
     window = window * visibility
     # levels in geometric steps of depletion. Depletion falls off roughly exponentially away
@@ -339,6 +406,7 @@ def _add_contours(
     line *= fade * in_range * window * layer.opacity
     image *= (1.0 - line)[..., None]
     image += linear_rgb(layer.color) * line[..., None]
+    return line
 
 
 # the bloom is computed on an image reduced so that its sigma is about this many pixels

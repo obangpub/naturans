@@ -206,3 +206,13 @@ def test_reduced_bloom_blur_is_close_to_the_full_blur(crystal):
         error = np.abs(_reduced_blur(plane, sigma, factor) - exact)
         assert error.shape == plane.shape
         assert error.max() < largest and error.mean() < 0.001
+
+
+def test_material_leaves_empty_canvas_untouched_when_sites_are_smaller_than_pixels(crystal):
+    # crystal radius 50 sites in about 15 pixels: under one pixel per site
+    small = _settings(48, layers=(MaterialLayer(),), bloom=False)
+    background_only = replace(small, layers=())
+    corner = (slice(0, 4), slice(0, 4))
+    assert np.array_equal(
+        render_image(crystal, small)[corner], render_image(crystal, background_only)[corner]
+    )

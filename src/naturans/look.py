@@ -43,11 +43,17 @@ def _check_direction(direction: tuple[float, float, float]) -> tuple[float, floa
 
 @dataclass(frozen=True, config=_SETTINGS)
 class Background:
-    """Radial gradient centered on the structure, darkest at the far corners."""
+    """A radial gradient centered on the structure, darkest at the far corners, or none.
 
-    kind: Annotated[Literal["radial"], Field(description="background type")] = "radial"
-    inner: Annotated[HexColor, Field(description="color at the center")] = "#0c1836"
-    outer: Annotated[HexColor, Field(description="color at the edge")] = "#02040b"
+    With kind "transparent" the image gets an alpha channel and the colors are not used.
+    """
+
+    kind: Annotated[
+        Literal["radial", "transparent"],
+        Field(description='"radial" gradient, or "transparent" for an image with alpha'),
+    ] = "radial"
+    inner: Annotated[HexColor, Field(description="color at the center (radial only)")] = "#0c1836"
+    outer: Annotated[HexColor, Field(description="color at the edge (radial only)")] = "#02040b"
     falloff: Annotated[
         float,
         Field(
@@ -231,8 +237,9 @@ class Post:
 
 @dataclass(frozen=True, config=_SETTINGS)
 class Output:
-    """How the image is written to a file."""
+    """How the image is written to a file. The file suffix chooses PNG or TIFF."""
 
+    bit_depth: Annotated[Literal[8, 16], Field(description="bits per channel, 8 or 16")] = 8
     dither_seed: Annotated[
         int, Field(ge=0, description="seed of the dither applied when exporting to 8 bits")
     ] = 0

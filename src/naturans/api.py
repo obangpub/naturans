@@ -28,10 +28,11 @@ from naturans.recipe import (
     save_recipe,
 )
 from naturans.render import (
-    read_png_provenance,
-    read_png_recipe,
+    IMAGE_SUFFIXES,
+    read_image_provenance,
+    read_image_recipe,
     render_image,
-    write_png,
+    write_image,
 )
 from naturans.results import FieldResult, load_result, save_result
 
@@ -82,15 +83,13 @@ class Rendering:
     linear: np.ndarray
 
     def image(self) -> Image.Image:
-        """The 8-bit sRGB image, dithered with the look's seed, as in a saved file."""
+        """The 8-bit sRGB image, dithered with the look's seed (RGBA if transparent)."""
         return encode_srgb8(self.linear, self.settings.output.dither_seed)
 
     def save(self, path: str | Path) -> Path:
-        """Save as PNG, with the recipe and provenance embedded."""
+        """Save as PNG or TIFF, by the suffix, with the recipe and provenance embedded."""
         path = Path(path)
-        if path.suffix != ".png":
-            raise ValueError(f"{path}: renderings are saved as .png")
-        write_png(self.specimen.result, self.settings, self.linear, path)
+        write_image(self.specimen.result, self.settings, self.linear, path)
         return path
 
 
@@ -113,26 +112,26 @@ def grow(
 
 
 def load(path: str | Path) -> Specimen:
-    """Load a specimen from a result file (.npz), or regrow it from a recipe or a PNG image."""
+    """Load a specimen from a result file (.npz), or regrow it from a recipe or an image."""
     path = Path(path)
     if path.suffix == ".npz":
         result = load_result(path)
         return Specimen(recipe_from_dict(dict(result.recipe)), result)
-    if path.suffix == ".png":
-        return grow(read_png_recipe(path))
+    if path.suffix in IMAGE_SUFFIXES:
+        return grow(read_image_recipe(path))
     if path.suffix in _RECIPE_SUFFIXES:
         return grow(load_recipe(path))
-    raise ValueError(f"{path}: specimens load from .npz, .png, .toml, or .json files")
+    raise ValueError(f"{path}: specimens load from .npz, .png, .tif, .toml, or .json files")
 
 
 def provenance(path: str | Path) -> dict[str, Any] | None:
-    """The provenance record in a PNG image or a result file (None for older files)."""
+    """The provenance record in an image or a result file (None for older result files)."""
     path = Path(path)
-    if path.suffix == ".png":
-        return read_png_provenance(path)
+    if path.suffix in IMAGE_SUFFIXES:
+        return read_image_provenance(path)
     if path.suffix == ".npz":
         return load_result(path).provenance
-    raise ValueError(f"{path}: provenance is read from .png or .npz files")
+    raise ValueError(f"{path}: provenance is read from .png, .tif, or .npz files")
 
 
 def explore(

@@ -112,8 +112,8 @@ def test_explore_grows_the_base_and_seeded_neighbors():
     ("call", "message"),
     [
         (lambda tmp: nat.grow("snowman"), "no preset"),
-        (lambda tmp: nat.load(tmp / "x.gif"), "npz, .png, .toml, or .json"),
-        (lambda tmp: nat.provenance(tmp / "x.toml"), ".png or .npz"),
+        (lambda tmp: nat.load(tmp / "x.gif"), "npz, .png, .tif, .toml, or .json"),
+        (lambda tmp: nat.provenance(tmp / "x.toml"), ".png, .tif, or .npz"),
         (lambda tmp: nat.grow("fern-star", stop_radius=20).save(tmp / "x.txt"), "npz, .toml"),
         (
             lambda tmp: nat.grow("fern-star", stop_radius=20).render(size=32).save(tmp / "x.jpg"),

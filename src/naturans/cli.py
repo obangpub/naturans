@@ -14,7 +14,7 @@ from naturans.explore import grow_gallery, perturbed_candidates, preset_candidat
 from naturans.look import RenderSettings, load_render_settings, save_render_settings
 from naturans.presets import get_preset, presets
 from naturans.recipe import growth_config, load_recipe, load_recipe_list, save_recipe
-from naturans.render import read_png_provenance, render_quicklook, save_render
+from naturans.render import read_image_provenance, render_quicklook, save_render
 from naturans.results import load_result, save_result
 
 logger = logging.getLogger(__name__)
@@ -135,7 +135,7 @@ def _write_settings(arguments: argparse.Namespace) -> None:
 
 
 def _print_provenance(arguments: argparse.Namespace) -> None:
-    print(json.dumps(read_png_provenance(arguments.image), indent=2))
+    print(json.dumps(read_image_provenance(arguments.image), indent=2))
 
 
 def _list_presets(arguments: argparse.Namespace) -> None:

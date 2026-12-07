@@ -7,7 +7,7 @@ import pytest
 from naturans.look import Output, RenderSettings, render_settings_to_dict
 from naturans.provenance import arrays_hash, content_hash, software_versions
 from naturans.recipe import growth_config, recipe_from_growth_config, recipe_to_dict
-from naturans.render import read_png_provenance, read_png_recipe, save_render
+from naturans.render import read_image_provenance, read_image_recipe, save_render
 from naturans.results import result_hash
 from naturans.simulation import (
     MODEL_ID,
@@ -94,11 +94,11 @@ def test_render_embeds_its_recipe_and_provenance(crystal, tmp_path):
     result = crystal_result(crystal)
     save_render(result, settings, path)
 
-    recipe = read_png_recipe(path)
+    recipe = read_image_recipe(path)
     assert growth_config(recipe) == crystal.config
     assert recipe.render == settings
 
-    record = read_png_provenance(path)
+    record = read_image_provenance(path)
     assert set(record) == RECORD_KEYS | {"input_provenance"}
     assert record["operation"] == "render"
     assert record["parameters_hash"] == content_hash(render_settings_to_dict(settings))
@@ -110,7 +110,7 @@ def test_embedded_recipe_remakes_the_same_file(crystal, tmp_path):
     first = tmp_path / "first.png"
     save_render(crystal_result(crystal), RenderSettings(size=96), first)
 
-    recipe = read_png_recipe(first)
+    recipe = read_image_recipe(first)
     second = tmp_path / "second.png"
     save_render(crystal_result(grow_crystal(growth_config(recipe))), recipe.render, second)
     assert second.read_bytes() == first.read_bytes()
@@ -122,6 +122,6 @@ def test_image_without_a_recipe_is_reported(tmp_path):
     path = tmp_path / "plain.png"
     Image.new("RGB", (4, 4)).save(path)
     with pytest.raises(ValueError, match="naturans-recipe"):
-        read_png_recipe(path)
+        read_image_recipe(path)
     with pytest.raises(ValueError, match="naturans-provenance"):
-        read_png_provenance(path)
+        read_image_provenance(path)
