@@ -1,0 +1,6 @@
+title = "Laser cutting, 3 mm plywood"
+kind = "laser-cut"
+note = "Bridges narrower than about the sheet thickness break, so the narrowest feature is set to the thickness. Adjust it to your laser and material."
+min_feature_mm = 3.0
+thickness_mm = 3.0
+formats = ["svg", "dxf"]

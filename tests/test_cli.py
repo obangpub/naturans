@@ -203,3 +203,30 @@ def test_outline_writes_a_cutting_svg(tmp_path, monkeypatch, capsys):
     _run(monkeypatch, "outline", result_path, svg_path, "--diameter", 80)
     assert capsys.readouterr().out.startswith(f"{svg_path}: 69.3 x 80.0 mm")
     assert svg_path.is_file()
+
+
+def test_processes_check_and_fit(tmp_path, monkeypatch, capsys):
+    _run(monkeypatch, "processes")
+    assert capsys.readouterr().out.splitlines()[0].startswith("fdm-0.4mm")
+
+    result_path = tmp_path / "fern.npz"
+    _run(
+        monkeypatch,
+        "fit",
+        "fern-star",
+        "--process",
+        "fdm-0.4mm",
+        "--diameter",
+        90,
+        "--output",
+        result_path,
+    )
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "fern-star at a tip radius of 122 sites:"
+    assert lines[1].startswith("fdm-0.4mm, 90 mm: can be made")
+    assert result_path.is_file()
+
+    _run(monkeypatch, "check", result_path, "--process", "laser-plywood-3mm", "--diameter", 90)
+    report = capsys.readouterr().out.splitlines()
+    assert report[0].startswith("laser-plywood-3mm, 90 mm: cannot be made as it is")
+    assert any("narrower than 3 mm" in line for line in report[1:])

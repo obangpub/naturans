@@ -9,7 +9,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from naturans.api import as_recipe, sweep, with_changes
+from naturans.api import as_recipe, fit, sweep, with_changes
 from naturans.cache import cache_info, clear_cache, grow_result
 from naturans.explore import (
     grow_gallery,
@@ -17,6 +17,7 @@ from naturans.explore import (
     preset_candidates,
     write_specimen_gallery,
 )
+from naturans.fabrication import FabricationCheck, check, get_process, processes
 from naturans.geometry import outline
 from naturans.look import get_look, load_render_settings, looks, save_render_settings
 from naturans.presets import get_preset, presets
@@ -96,6 +97,26 @@ def main() -> None:
     cut.add_argument("svg", type=Path)
     cut.add_argument("--diameter", type=float, required=True, help="tip-to-tip size in mm")
     cut.set_defaults(run=_outline)
+
+    list_processes = commands.add_parser("processes", help="list the process profiles")
+    list_processes.set_defaults(run=_list_processes)
+
+    check_command = commands.add_parser(
+        "check", help="check whether a grown crystal can be made by a process"
+    )
+    check_command.add_argument("result", type=Path, help="result or crystal file")
+    check_command.add_argument("--process", required=True, help="process profile id")
+    check_command.add_argument("--diameter", type=float, required=True, help="tip to tip, in mm")
+    check_command.set_defaults(run=_check)
+
+    fit_command = commands.add_parser(
+        "fit", help="grow a design at the largest size a process can make"
+    )
+    fit_command.add_argument("source", help="preset id, or recipe file (.toml or .json)")
+    fit_command.add_argument("--process", required=True, help="process profile id")
+    fit_command.add_argument("--diameter", type=float, required=True, help="tip to tip, in mm")
+    fit_command.add_argument("--output", type=Path, help="result file for the crystal found")
+    fit_command.set_defaults(run=_fit)
 
     list_presets = commands.add_parser("presets", help="list the presets")
     list_presets.set_defaults(run=_list_presets)
@@ -226,6 +247,44 @@ def _outline(arguments: argparse.Namespace) -> None:
     shape.save(arguments.svg)
     width, height = shape.size_mm
     print(f"{arguments.svg}: {width:.1f} x {height:.1f} mm, {shape.area_mm2:.0f} square mm")
+
+
+def _list_processes(arguments: argparse.Namespace) -> None:
+    for process in processes():
+        print(f"{process.id:20}  {process.title} (narrowest feature {process.min_feature_mm:g} mm)")
+
+
+def _report_check(result: FabricationCheck) -> None:
+    verdict = "can be made" if result.passed else "cannot be made as it is"
+    print(
+        f"{result.process}, {result.diameter_mm:g} mm: {verdict} "
+        f"(lattice spacing {result.spacing_mm:.2f} mm, {100 * result.thin_fraction:.1f} % of "
+        f"the area too narrow, {result.pieces} piece{'s' if result.pieces != 1 else ''})"
+    )
+    for finding in result.findings:
+        print(f"  {finding}")
+
+
+def _check(arguments: argparse.Namespace) -> None:
+    shape = outline(load_result(arguments.result), arguments.diameter)
+    _report_check(check(shape, get_process(arguments.process)))
+
+
+def _fit(arguments: argparse.Namespace) -> None:
+    found = fit(arguments.source, arguments.process, arguments.diameter)
+    for radius, result in found.tried:
+        logger.info(
+            "radius %d: %.1f %% too narrow, %d pieces",
+            radius,
+            100 * result.thin_fraction,
+            result.pieces,
+        )
+    radius = found.specimen.recipe.model.numerics.stop_radius
+    print(f"{found.specimen.name} at a tip radius of {radius} sites:")
+    _report_check(found.check)
+    if arguments.output:
+        save_result(found.specimen.result, arguments.output)
+        print(arguments.output)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,6 @@
+title = "FDM printing, 0.6 mm nozzle"
+kind = "extrusion"
+note = "Scaled from the 0.4 mm profile by the same rule, a narrowest wall of about twice the nozzle width; adjust it to your printer and slicer."
+min_feature_mm = 1.2
+build_area_mm = [250.0, 210.0]
+formats = ["3mf", "stl"]

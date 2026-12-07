@@ -25,6 +25,19 @@
 .. autoclass:: naturans.Descriptors
 ```
 
+## Making things
+
+```{eval-rst}
+.. autoclass:: naturans.Shape2D
+   :members: save, area_mm2, size_mm
+.. autofunction:: naturans.fit
+.. autoclass:: naturans.Fit
+.. autofunction:: naturans.processes
+.. autofunction:: naturans.get_process
+.. autoclass:: naturans.Process
+.. autoclass:: naturans.FabricationCheck
+```
+
 ## Presets, recipes, and looks
 
 ```{eval-rst}

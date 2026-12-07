@@ -1,0 +1,9 @@
+title = "FDM printing, 0.4 mm nozzle"
+kind = "extrusion"
+note = "Starting values for a typical desktop printer; adjust them to your printer and slicer. The narrowest wall a slicer prints reliably is about twice the nozzle width."
+min_feature_mm = 0.8
+min_hole_mm = 1.0
+layer_height_mm = 0.2
+xy_tolerance_mm = 0.1
+build_area_mm = [250.0, 210.0]
+formats = ["3mf", "stl"]

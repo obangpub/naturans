@@ -17,6 +17,13 @@ from PIL import Image
 from naturans.cache import grow_result
 from naturans.config import GrowthConfig
 from naturans.explore import perturbed_candidates
+from naturans.fabrication import (
+    THIN_TOLERANCE,
+    FabricationCheck,
+    Process,
+    check,
+    get_process,
+)
 from naturans.geometry import Shape2D, outline
 from naturans.look import RenderSettings, get_look, load_render_settings
 from naturans.presets import DOMAIN_RATIO, Preset, get_preset
@@ -68,6 +75,16 @@ class Specimen:
     def outline(self, diameter_mm: float) -> Shape2D:
         """The outline of the specimen, scaled to diameter_mm from tip to tip."""
         return outline(self.result, diameter_mm)
+
+    def check(
+        self,
+        process: str | Process,
+        diameter_mm: float,
+        thin_tolerance: float = THIN_TOLERANCE,
+    ) -> FabricationCheck:
+        """Check the outline at diameter_mm against a process profile (see fabrication.py)."""
+        profile = get_process(process) if isinstance(process, str) else process
+        return check(self.outline(diameter_mm), profile, thin_tolerance)
 
     def save(self, path: str | Path) -> Path:
         """Save the result as an .npz result file, or the recipe as a .toml or .json file."""
@@ -249,6 +266,54 @@ def with_parameter(recipe: Recipe, name: str, value: float) -> Recipe:
     model = recipe.model
     parameters = replace(model.parameters, **{name: float(value)})
     return replace(recipe, model=replace(model, parameters=parameters))
+
+
+@dataclass(frozen=True, eq=False)
+class Fit:
+    """A specimen grown at a size a process can make, and the sizes tried on the way.
+
+    specimen is the first size that passed, or the smallest tried if none did; tried holds
+    (stop radius, check) for each size, largest first.
+    """
+
+    specimen: Specimen
+    check: FabricationCheck
+    tried: tuple[tuple[int, FabricationCheck], ...]
+
+    @property
+    def passed(self) -> bool:
+        return self.check.passed
+
+
+def fit(
+    source: RecipeSource,
+    process: str | Process,
+    diameter_mm: float,
+    *,
+    smallest_radius: int = 40,
+    step: float = 0.85,
+    thin_tolerance: float = THIN_TOLERANCE,
+) -> Fit:
+    """Grow the design at the largest size that a process can make at diameter_mm.
+
+    A smaller crystal at the same diameter has larger lattice spacings, so its narrowest
+    branches are wider in millimeters. Starting from the recipe's own stop radius, each try
+    shrinks the radius by the factor step until the check passes or the radius would fall below
+    smallest_radius. A crystal grown smaller is a different crystal, not a scaled copy: its
+    side branches and facets develop differently, so it is worth looking at before it is made.
+    """
+    profile = get_process(process) if isinstance(process, str) else process
+    recipe = as_recipe(source)
+    radius = recipe.model.numerics.stop_radius
+    tried = []
+    while True:
+        specimen = grow(recipe, stop_radius=radius)
+        result = specimen.check(profile, diameter_mm, thin_tolerance)
+        tried.append((radius, result))
+        following = int(radius * step)
+        if result.passed or following < smallest_radius:
+            return Fit(specimen, result, tuple(tried))
+        radius = following
 
 
 def as_recipe(source: RecipeSource) -> Recipe:

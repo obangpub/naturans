@@ -18,6 +18,8 @@ uv run naturans settings look.toml        # every render setting, ready to edit
 uv run naturans render gallery/crystals/fig02-stellar-dendrite.npz crystal.png --settings look.toml
 uv run naturans provenance crystal.png     # the record embedded in the image
 uv run naturans cache                     # grown crystals are cached; --clear empties the cache
+uv run naturans fit fern-star --process fdm-0.4mm --diameter 90 --output fern.npz
+uv run naturans outline fern.npz fern.svg --diameter 90   # for laser cutting
 ```
 
 ## Documentation

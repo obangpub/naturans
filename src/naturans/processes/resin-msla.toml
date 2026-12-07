@@ -1,0 +1,5 @@
+title = "Resin printing (MSLA)"
+kind = "resin"
+note = "A typical desktop resin printer holds features near 0.3 mm; adjust this to your printer and resin."
+min_feature_mm = 0.3
+formats = ["stl", "3mf"]
