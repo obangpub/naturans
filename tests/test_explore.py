@@ -5,7 +5,6 @@ from dataclasses import replace
 import numpy as np
 from PIL import Image
 
-from naturans.config import growth_config_from_dict
 from naturans.explore import (
     grow_gallery,
     measure_morphology,
@@ -13,6 +12,7 @@ from naturans.explore import (
     published_candidates,
 )
 from naturans.published import PUBLISHED_PARAMETER_SETS
+from naturans.recipe import growth_config, recipe_from_dict
 from naturans.results import load_result
 from naturans.simulation import grow_crystal
 
@@ -64,7 +64,7 @@ def test_gallery_index_is_enough_to_regrow_each_candidate(small_config, tmp_path
     with Image.open(sheet_path) as sheet:
         assert sheet.width > 2 * 96 and sheet.height > 2 * 96
     index = json.loads((tmp_path / "gallery" / "index.json").read_text(encoding="utf-8"))
-    assert [entry["config"]["name"] for entry in index] == [c.name for c in candidates]
+    assert [entry["recipe"]["name"] for entry in index] == [c.name for c in candidates]
     for entry, candidate in zip(index, candidates, strict=True):
         assert set(entry["morphology"]) == {
             "steps",
@@ -74,7 +74,7 @@ def test_gallery_index_is_enough_to_regrow_each_candidate(small_config, tmp_path
             "edge_fraction",
             "asymmetry",
         }
-        regrown_config = growth_config_from_dict(entry["config"])
+        regrown_config = growth_config(recipe_from_dict(entry["recipe"]))
         assert regrown_config == candidate
         saved = load_result(tmp_path / "gallery" / "crystals" / f"{candidate.name}.npz")
         regrown = grow_crystal(regrown_config)

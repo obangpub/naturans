@@ -1,114 +1,143 @@
-"""Physical and numerical parameters for growing one crystal, read from TOML."""
+"""Physical and numerical parameters for growing one crystal.
 
-import tomllib
-from dataclasses import asdict, dataclass, fields, replace
-from pathlib import Path
-from typing import Any, Literal
+GrowthConfig is what the simulation runs on. Each parameter's range and description is
+declared once here, as an annotated type, and shared with the recipe schema in recipe.py.
+The functions at the end read and write the older growth configuration layout (tables
+[vapor], [kinetics], [noise], [lattice]), which crystal files and older TOML files use.
+"""
+
+from dataclasses import asdict, fields, replace
+from typing import Annotated, Any, Literal
+
+from pydantic import ConfigDict, Field, ValidationError, model_validator
+from pydantic.dataclasses import dataclass
+
+# identifies the model, and changes whenever the same configuration would grow a different
+# crystal
+MODEL_ID = "snowcrystal.gravner-griffeath"
+MODEL_VERSION = "1"
 
 BoundaryCondition = Literal["closed", "reservoir"]
 BOUNDARY_CONDITIONS: tuple[BoundaryCondition, ...] = ("closed", "reservoir")
+
+Rho = Annotated[
+    float,
+    Field(gt=0.0, description="starting vapor per site, and the vapor held at a reservoir edge"),
+]
+Beta = Annotated[
+    float,
+    Field(gt=0.0, description="boundary mass needed to attach at a tip or flat edge"),
+]
+Alpha = Annotated[
+    float,
+    Field(
+        ge=0.0,
+        description="boundary mass needed to fill a concave corner once the nearby vapor drops "
+        "below theta (the knife-edge rule)",
+    ),
+]
+Theta = Annotated[
+    float, Field(ge=0.0, description="nearby vapor level below which the knife-edge rule applies")
+]
+Kappa = Annotated[
+    float,
+    Field(ge=0.0, le=1.0, description="fraction of arriving vapor that freezes straight to ice"),
+]
+Mu = Annotated[
+    float,
+    Field(ge=0.0, le=1.0, description="fraction of the boundary mass that melts back each step"),
+]
+Gamma = Annotated[
+    float,
+    Field(ge=0.0, le=1.0, description="fraction of the unattached ice that melts back each step"),
+]
+Sigma = Annotated[
+    float,
+    Field(ge=0.0, lt=1.0, description="size of the random perturbation of the vapor each step"),
+]
+VaporDrift = Annotated[
+    float, Field(description="fractional change applied to the vapor field every step")
+]
+Seed = Annotated[int, Field(ge=0, description="seed of the vapor perturbation")]
+DomainRadius = Annotated[
+    int, Field(ge=8, description="radius of the hexagonal domain, in lattice sites")
+]
+StopRadius = Annotated[
+    int, Field(gt=0, description="stop once the farthest crystal site reaches this radius")
+]
+MaxSteps = Annotated[
+    int,
+    Field(gt=0, description="stop after this many steps even if the stop radius is not reached"),
+]
+Boundary = Annotated[
+    BoundaryCondition,
+    Field(
+        description='"closed" reflects vapor at the domain edge, so mass is conserved; '
+        '"reservoir" holds the vapor just outside the edge at rho'
+    ),
+]
+ChangeStep = Annotated[int, Field(gt=0, description="step at whose start the change applies")]
+VaporFactor = Annotated[
+    float, Field(gt=0.0, description="factor applied once to the whole vapor field")
+]
+
+_SETTINGS = ConfigDict(extra="forbid")
 
 
 class ConfigError(ValueError):
     """Raised for a missing, unknown, or out-of-range configuration entry."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, config=_SETTINGS)
 class Kinetics:
-    """Attachment and boundary-layer parameters, named as in the paper.
+    """Attachment and boundary-layer parameters, named as in the paper."""
 
-    beta: boundary mass needed to attach at a tip or flat edge (1 or 2 attached neighbors)
-    alpha: boundary mass needed to fill a concave corner (3 attached neighbors) once the
-        nearby vapor drops below theta (the knife-edge rule)
-    theta: nearby vapor level below which the knife-edge rule applies
-    kappa: fraction of arriving vapor that freezes straight to ice
-    mu: fraction of the boundary mass that melts back to vapor each step
-    gamma: fraction of the unattached ice that melts back to vapor each step
-    """
-
-    beta: float
-    alpha: float
-    theta: float
-    kappa: float
-    mu: float
-    gamma: float
-
-    def __post_init__(self) -> None:
-        _require(self.beta > 0.0, "kinetics.beta must be positive")
-        _require(self.alpha >= 0.0, "kinetics.alpha must not be negative")
-        _require(self.theta >= 0.0, "kinetics.theta must not be negative")
-        for name in ("kappa", "mu", "gamma"):
-            _require(0.0 <= getattr(self, name) <= 1.0, f"kinetics.{name} must lie in [0, 1]")
+    beta: Beta
+    alpha: Alpha
+    theta: Theta
+    kappa: Kappa
+    mu: Mu
+    gamma: Gamma
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, config=_SETTINGS)
 class EnvironmentChange:
     """A change in growth conditions, applied at the start of step `step`.
 
     vapor_factor scales the whole vapor field once. The other entries replace the current
-    values from that step on.
+    values from that step on; None leaves them as they were.
     """
 
-    step: int
-    vapor_factor: float = 1.0
-    vapor_drift: float | None = None
+    step: ChangeStep
+    vapor_factor: VaporFactor = 1.0
+    vapor_drift: VaporDrift | None = None
     kinetics: Kinetics | None = None
 
-    def __post_init__(self) -> None:
-        _require(self.step > 0, "changes.step must be positive")
-        _require(self.vapor_factor > 0.0, "changes.vapor_factor must be positive")
 
-
-@dataclass(frozen=True)
+@dataclass(frozen=True, config=_SETTINGS)
 class GrowthConfig:
-    """All the inputs for one crystal. The same config always grows the same crystal.
+    """All the inputs for one crystal. The same config always grows the same crystal."""
 
-    rho: starting vapor per site, and the vapor held at the edge for a reservoir boundary
-    vapor_drift: fractional change applied to the vapor field every step
-    sigma: size of the random perturbation of the vapor field every step
-    seed: seed for that perturbation
-    domain_radius: radius of the hexagonal domain, in lattice sites
-    boundary: "closed" reflects vapor at the domain edge, so mass is conserved, and
-        "reservoir" keeps the vapor just outside the edge at rho
-    stop_radius: stop once the farthest crystal site reaches this radius
-    max_steps: stop after this many steps even if stop_radius is not reached
-    """
-
-    name: str
-    rho: float
+    name: Annotated[str, Field(min_length=1, description="name of the crystal")]
+    rho: Rho
     kinetics: Kinetics
-    domain_radius: int
-    stop_radius: int
-    max_steps: int
-    boundary: BoundaryCondition = "closed"
-    vapor_drift: float = 0.0
-    sigma: float = 0.0
-    seed: int = 0
+    domain_radius: DomainRadius
+    stop_radius: StopRadius
+    max_steps: MaxSteps
+    boundary: Boundary = "closed"
+    vapor_drift: VaporDrift = 0.0
+    sigma: Sigma = 0.0
+    seed: Seed = 0
     changes: tuple[EnvironmentChange, ...] = ()
 
-    def __post_init__(self) -> None:
-        _require(bool(self.name), "name must not be empty")
-        _require(self.rho > 0.0, "vapor.rho must be positive")
-        _require(
-            self.boundary in BOUNDARY_CONDITIONS,
-            f"vapor.boundary must be one of {BOUNDARY_CONDITIONS}",
-        )
-        _require(0.0 <= self.sigma < 1.0, "noise.sigma must lie in [0, 1)")
-        _require(self.seed >= 0, "noise.seed must not be negative")
-        _require(self.domain_radius >= 8, "lattice.domain_radius must be at least 8 sites")
-        _require(
-            0 < self.stop_radius < self.domain_radius - 1,
-            "lattice.stop_radius must be positive and at least 2 sites inside the domain edge",
-        )
-        _require(self.max_steps > 0, "lattice.max_steps must be positive")
-        change_steps = [change.step for change in self.changes]
-        _require(
-            change_steps == sorted(set(change_steps)),
-            "changes must have distinct, increasing steps",
-        )
+    @model_validator(mode="after")
+    def _consistent(self) -> "GrowthConfig":
+        check_stop_radius(self.stop_radius, self.domain_radius)
+        check_change_steps([change.step for change in self.changes])
+        return self
 
     def to_dict(self) -> dict[str, Any]:
-        """Convert to nested dicts and lists (the reverse of growth_config_from_dict)."""
+        """Convert to the older growth configuration layout (see growth_config_from_dict)."""
         document: dict[str, Any] = {
             "name": self.name,
             "vapor": {"rho": self.rho, "drift": self.vapor_drift, "boundary": self.boundary},
@@ -133,53 +162,21 @@ class GrowthConfig:
         return replace(self, kinetics=kinetics, **top_level_overrides)
 
 
-def load_growth_config(path: Path) -> GrowthConfig:
-    """Read a growth configuration from a TOML file."""
-    with path.open("rb") as toml_file:
-        document = tomllib.load(toml_file)
-    try:
-        return growth_config_from_dict(document)
-    except ConfigError as error:
-        raise ConfigError(f"{path}: {error}") from error
+def check_stop_radius(stop_radius: int, domain_radius: int) -> None:
+    if not stop_radius < domain_radius - 1:
+        raise ValueError(
+            f"stop_radius ({stop_radius}) must be at least 2 sites inside the domain edge "
+            f"(domain_radius {domain_radius})"
+        )
 
 
-def load_candidate_configs(path: Path) -> list[GrowthConfig]:
-    """Read a list of configs from a TOML file.
-
-    The file has an optional [defaults] table and one [[candidates]] table per config. Each
-    candidate only lists what differs from the defaults, and the two are merged table by
-    table.
-    """
-    with path.open("rb") as toml_file:
-        document = tomllib.load(toml_file)
-    try:
-        _reject_unknown_keys(document, {"defaults", "candidates"}, "top level")
-        _require(bool(document.get("candidates")), "no [[candidates]] tables")
-        defaults = document.get("defaults", {})
-        configs = [
-            growth_config_from_dict(_merged(defaults, candidate))
-            for candidate in document["candidates"]
-        ]
-    except ConfigError as error:
-        raise ConfigError(f"{path}: {error}") from error
-    names = [config.name for config in configs]
-    duplicates = sorted({name for name in names if names.count(name) > 1})
-    _require(not duplicates, f"{path}: candidate names repeat: {', '.join(duplicates)}")
-    return configs
-
-
-def _merged(defaults: dict[str, Any], overrides: dict[str, Any]) -> dict[str, Any]:
-    merged = dict(defaults)
-    for key, value in overrides.items():
-        if isinstance(value, dict) and isinstance(merged.get(key), dict):
-            merged[key] = _merged(merged[key], value)
-        else:
-            merged[key] = value
-    return merged
+def check_change_steps(steps: list[int]) -> None:
+    if steps != sorted(set(steps)):
+        raise ValueError("changes must have distinct, increasing steps")
 
 
 def growth_config_from_dict(document: dict[str, Any]) -> GrowthConfig:
-    """Build a config from nested dicts (as parsed from TOML or JSON), checking every entry."""
+    """Build a config from the older layout (as parsed from TOML or JSON), checking every entry."""
     _reject_unknown_keys(
         document, {"name", "vapor", "kinetics", "noise", "lattice", "changes"}, "top level"
     )
@@ -189,6 +186,15 @@ def growth_config_from_dict(document: dict[str, Any]) -> GrowthConfig:
     _reject_unknown_keys(vapor, {"rho", "drift", "boundary"}, "[vapor]")
     _reject_unknown_keys(noise, {"sigma", "seed"}, "[noise]")
     _reject_unknown_keys(lattice, {"domain_radius", "stop_radius", "max_steps"}, "[lattice]")
+    try:
+        return _growth_config_from_tables(document, vapor, noise, lattice)
+    except ValidationError as error:
+        raise ConfigError(_validation_message(error)) from error
+
+
+def _growth_config_from_tables(
+    document: dict[str, Any], vapor: dict[str, Any], noise: dict[str, Any], lattice: dict[str, Any]
+) -> GrowthConfig:
     kinetics = _kinetics_from_dict(document["kinetics"])
     return GrowthConfig(
         name=_typed(document, "name", str, "top level"),
@@ -261,6 +267,15 @@ def _typed(table: dict[str, Any], key: str, kind: type, where: str, default: Any
         f"{key} in {where} must be of type {kind.__name__}, got {value!r}",
     )
     return value
+
+
+def _validation_message(error: ValidationError) -> str:
+    """One line per problem, naming the entry, from a pydantic validation error."""
+    lines = []
+    for problem in error.errors():
+        location = ".".join(str(part) for part in problem["loc"])
+        lines.append(f"{location}: {problem['msg']}" if location else problem["msg"])
+    return "; ".join(lines)
 
 
 def _reject_unknown_keys(table: dict[str, Any], known: set[str], where: str) -> None:

@@ -90,7 +90,7 @@ Each file carries two text entries:
 
 | Entry | Contents |
 | ------- | ------------- |
-| `naturans-recipe` | TOML with the model id and version, the model's full parameters, and the full look |
+| `naturans-recipe` | The full recipe as TOML: the name, the model section (id, version, seed, parameters, numerics, and schedule), and the look |
 | `naturans-provenance` | JSON record of the render: the hash of the look, the content hash of the result, the result's own provenance record, the versions of Python, zlib, and the packages that can change results, and the platform |
 
 `naturans provenance image.png` prints the record. Growing the crystal again from the embedded recipe and rendering it with the embedded look gives an identical file; the test suite checks this. Records and hashes contain no timestamps or paths.

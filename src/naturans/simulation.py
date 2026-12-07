@@ -15,14 +15,11 @@ from typing import Any
 import numpy as np
 from numba import njit, prange
 
-from naturans.config import GrowthConfig, growth_config_from_dict
+from naturans.config import MODEL_ID, MODEL_VERSION, GrowthConfig, growth_config_from_dict
 from naturans.lattice import array_size, hex_distance, hexagon_mask, row_span
 from naturans.provenance import provenance_record
+from naturans.recipe import recipe_from_growth_config, recipe_to_dict
 from naturans.results import FieldInfo, FieldResult, HexagonalLattice
-
-# changes whenever the same configuration would grow a different crystal
-MODEL_ID = "snowcrystal.gravner-griffeath"
-MODEL_VERSION = "1"
 
 # marks crystal sites in the attached-neighbor count array
 ATTACHED = -1
@@ -147,7 +144,7 @@ def grow_crystal(
         steps=step,
         tip_radius=tip_radius,
         provenance=provenance_record(
-            "grow", config.to_dict(), model={"id": MODEL_ID, "version": MODEL_VERSION}
+            "grow", _run_recipe(config)["model"], model={"id": MODEL_ID, "version": MODEL_VERSION}
         ),
     )
 
@@ -172,6 +169,13 @@ _ROLES = {
 }
 
 
+def _run_recipe(config: GrowthConfig) -> dict[str, Any]:
+    """The recipe document of a run, without a render section."""
+    document = recipe_to_dict(recipe_from_growth_config(config))
+    del document["render"]
+    return document
+
+
 def crystal_result(crystal: Crystal) -> FieldResult:
     """The crystal as a FieldResult, with the snow crystal model's role bindings."""
     return FieldResult(
@@ -182,7 +186,7 @@ def crystal_result(crystal: Crystal) -> FieldResult:
         extent=float(crystal.tip_radius),
         duration=crystal.steps,
         model={"id": MODEL_ID, "version": MODEL_VERSION},
-        parameters=crystal.config.to_dict(),
+        recipe=_run_recipe(crystal.config),
         provenance=crystal.provenance,
     )
 

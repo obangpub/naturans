@@ -77,7 +77,8 @@ class FieldResult:
     extent: radius of the structure in lattice spacings, used to frame it in a picture
     duration: number of steps the run took; time fields count steps from 0 to duration
     model: the model's id and version
-    parameters: the model's full configuration document, enough to run it again
+    recipe: the recipe of the run without its render section (name and model), enough to
+        run it again
     """
 
     lattice: HexagonalLattice
@@ -87,7 +88,7 @@ class FieldResult:
     extent: float
     duration: int
     model: Mapping[str, str]
-    parameters: Mapping[str, Any]
+    recipe: Mapping[str, Any]
     provenance: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
@@ -137,7 +138,7 @@ def _description(result: FieldResult) -> dict[str, Any]:
         "extent": result.extent,
         "duration": result.duration,
         "model": dict(result.model),
-        "parameters": dict(result.parameters),
+        "recipe": dict(result.recipe),
     }
 
 
@@ -185,6 +186,6 @@ def load_result(path: Path) -> FieldResult:
         extent=manifest["extent"],
         duration=manifest["duration"],
         model=manifest["model"],
-        parameters=manifest["parameters"],
+        recipe=manifest["recipe"],
         provenance=manifest["provenance"],
     )

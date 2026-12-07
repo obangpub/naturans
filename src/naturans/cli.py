@@ -8,9 +8,9 @@ from pathlib import Path
 
 from PIL import Image
 
-from naturans.config import load_candidate_configs, load_growth_config
 from naturans.explore import grow_gallery, perturbed_candidates, published_candidates
 from naturans.look import RenderSettings, load_render_settings, save_render_settings
+from naturans.recipe import growth_config, load_recipe, load_recipe_list
 from naturans.render import read_png_provenance, render_quicklook, save_render
 from naturans.results import load_result, save_result
 from naturans.simulation import crystal_result, grow_crystal
@@ -22,8 +22,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="naturans", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
 
-    grow = commands.add_parser("grow", help="grow one crystal from a configuration file")
-    grow.add_argument("config", type=Path)
+    grow = commands.add_parser("grow", help="grow the crystal of a recipe")
+    grow.add_argument("recipe", type=Path, help="recipe file (.toml or .json)")
     grow.add_argument("--output", type=Path, help="result file (default output/runs/<name>.npz)")
     grow.set_defaults(run=_grow)
 
@@ -31,10 +31,8 @@ def main() -> None:
     explore.add_argument("gallery_dir", type=Path)
     source = explore.add_mutually_exclusive_group(required=True)
     source.add_argument("--published", action="store_true", help="the published parameter sets")
-    source.add_argument(
-        "--candidates", type=Path, help="TOML file listing candidate configurations"
-    )
-    source.add_argument("--around", type=Path, help="random neighbors of this configuration")
+    source.add_argument("--candidates", type=Path, help="file listing candidate recipes")
+    source.add_argument("--around", type=Path, help="random neighbors of this recipe")
     explore.add_argument("--count", type=int, default=15, help="candidates for --around")
     explore.add_argument("--spread", type=float, default=0.2, help="log-scale spread for --around")
     explore.add_argument("--seed", type=int, default=0)
@@ -75,7 +73,7 @@ def main() -> None:
 
 
 def _grow(arguments: argparse.Namespace) -> None:
-    config = load_growth_config(arguments.config)
+    config = growth_config(load_recipe(arguments.recipe))
     output = arguments.output or Path("output") / "runs" / f"{config.name}.npz"
     crystal = grow_crystal(config, progress=_log_progress)
     save_result(crystal_result(crystal), output)
@@ -92,9 +90,9 @@ def _explore(arguments: argparse.Namespace) -> None:
             arguments.stop_radius, arguments.max_steps, arguments.seed
         )
     elif arguments.candidates:
-        candidates = load_candidate_configs(arguments.candidates)
+        candidates = [growth_config(recipe) for recipe in load_recipe_list(arguments.candidates)]
     else:
-        base = load_growth_config(arguments.around)
+        base = growth_config(load_recipe(arguments.around))
         candidates = perturbed_candidates(base, arguments.count, arguments.spread, arguments.seed)
     sheet_path = grow_gallery(candidates, arguments.gallery_dir, columns=arguments.columns)
     print(sheet_path)

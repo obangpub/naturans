@@ -20,7 +20,6 @@ from PIL.PngImagePlugin import PngInfo
 from scipy import ndimage
 
 from naturans.color import linear_rgb, smoothstep
-from naturans.config import GrowthConfig, growth_config_from_dict
 from naturans.lattice import ROW_HEIGHT, Viewport, resample_to_image
 from naturans.look import (
     BRANCH_UP,
@@ -32,13 +31,12 @@ from naturans.look import (
     MaterialLayer,
     Post,
     RenderSettings,
-    render_settings_from_dict,
     render_settings_to_dict,
 )
 from naturans.provenance import provenance_record
 from naturans.raster import encode_srgb8, srgb_icc_profile
+from naturans.recipe import Recipe, recipe_from_dict
 from naturans.results import FieldResult, result_hash
-from naturans.simulation import MODEL_ID
 
 # PNG text chunks that carry the recipe (TOML) and the provenance record (JSON)
 PNG_RECIPE_KEY = "naturans-recipe"
@@ -93,18 +91,14 @@ def render_image(result: FieldResult, settings: RenderSettings) -> np.ndarray:
 def save_render(result: FieldResult, settings: RenderSettings, path: Path) -> None:
     """Render a result and save it as an 8-bit sRGB PNG with an embedded ICC profile.
 
-    The file also carries its recipe, the model's parameters and the render settings, from
-    which the same image can be made again, and a provenance record of the render and of the
-    model run before it.
+    The file also carries its recipe, the model run and the render settings, from which the
+    same image can be made again, and a provenance record of the render and of the model run
+    before it.
     """
     linear = render_image(result, settings)
     image = encode_srgb8(linear, settings.output.dither_seed)
     settings_document = render_settings_to_dict(settings)
-    recipe = {
-        "model": dict(result.model),
-        "parameters": dict(result.parameters),
-        "render": settings_document,
-    }
+    recipe = {**result.recipe, "render": settings_document}
     provenance = provenance_record(
         "render",
         settings_document,
@@ -118,16 +112,9 @@ def save_render(result: FieldResult, settings: RenderSettings, path: Path) -> No
     image.save(path, icc_profile=srgb_icc_profile(), pnginfo=text)
 
 
-def read_png_recipe(path: Path) -> tuple[GrowthConfig, RenderSettings]:
-    """The growth configuration and render settings embedded by save_render."""
-    recipe = tomllib.loads(_png_text(path, PNG_RECIPE_KEY))
-    model_id = recipe["model"]["id"]
-    if model_id != MODEL_ID:
-        raise ValueError(f"{path} was made with model {model_id!r}, which naturans cannot rerun")
-    return (
-        growth_config_from_dict(recipe["parameters"]),
-        render_settings_from_dict(recipe["render"]),
-    )
+def read_png_recipe(path: Path) -> Recipe:
+    """The recipe embedded by save_render."""
+    return recipe_from_dict(tomllib.loads(_png_text(path, PNG_RECIPE_KEY)))
 
 
 def read_png_provenance(path: Path) -> dict[str, Any]:

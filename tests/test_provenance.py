@@ -6,6 +6,7 @@ import pytest
 
 from naturans.look import Output, RenderSettings, render_settings_to_dict
 from naturans.provenance import arrays_hash, content_hash, software_versions
+from naturans.recipe import growth_config, recipe_from_growth_config, recipe_to_dict
 from naturans.render import read_png_provenance, read_png_recipe, save_render
 from naturans.results import result_hash
 from naturans.simulation import (
@@ -61,7 +62,8 @@ def test_grown_crystal_records_model_parameters_and_software(crystal):
     assert set(record) == RECORD_KEYS | {"model"}
     assert record["operation"] == "grow"
     assert record["model"] == {"id": MODEL_ID, "version": MODEL_VERSION}
-    assert record["parameters_hash"] == content_hash(crystal.config.to_dict())
+    model_section = recipe_to_dict(recipe_from_growth_config(crystal.config))["model"]
+    assert record["parameters_hash"] == content_hash(model_section)
     assert record["inputs"] == {}
     assert set(record["software"]) == set(software_versions())
     assert {"python", "zlib", "naturans", "numpy", "numba", "scipy"} <= set(record["software"])
@@ -92,9 +94,9 @@ def test_render_embeds_its_recipe_and_provenance(crystal, tmp_path):
     result = crystal_result(crystal)
     save_render(result, settings, path)
 
-    config, embedded_settings = read_png_recipe(path)
-    assert config == crystal.config
-    assert embedded_settings == settings
+    recipe = read_png_recipe(path)
+    assert growth_config(recipe) == crystal.config
+    assert recipe.render == settings
 
     record = read_png_provenance(path)
     assert set(record) == RECORD_KEYS | {"input_provenance"}
@@ -108,9 +110,9 @@ def test_embedded_recipe_remakes_the_same_file(crystal, tmp_path):
     first = tmp_path / "first.png"
     save_render(crystal_result(crystal), RenderSettings(size=96), first)
 
-    config, settings = read_png_recipe(first)
+    recipe = read_png_recipe(first)
     second = tmp_path / "second.png"
-    save_render(crystal_result(grow_crystal(config)), settings, second)
+    save_render(crystal_result(grow_crystal(growth_config(recipe))), recipe.render, second)
     assert second.read_bytes() == first.read_bytes()
 
 

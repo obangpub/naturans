@@ -126,7 +126,7 @@ def grow_gallery(
 ) -> Path:
     """Grow every candidate and save the crystals, an index, and a labeled contact sheet.
 
-    Returns the path of the contact sheet. index.json has the full config of every candidate,
+    Returns the path of the contact sheet. index.json has the recipe of every candidate,
     so any of them can be regrown. If given, progress is called after each candidate.
     """
     crystals_dir = gallery_dir / "crystals"
@@ -154,7 +154,7 @@ def grow_gallery(
         save_result(result, crystals_dir / f"{config.name}.npz")
         thumbnails.append(render_quicklook(result, thumbnail_size))
         labels.append(_candidate_label(config, morphology))
-        index.append({"config": config.to_dict(), "morphology": asdict(morphology)})
+        index.append({"recipe": dict(result.recipe), "morphology": asdict(morphology)})
 
     index_text = json.dumps(index, indent=2, ensure_ascii=False) + "\n"
     (gallery_dir / "index.json").write_bytes(index_text.encode("utf-8"))

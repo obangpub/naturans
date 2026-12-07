@@ -12,27 +12,25 @@ from naturans.results import load_result
 CONFIG = """
 name = "cli-test"
 
-[vapor]
-rho = 0.64
+[model]
+seed = 3
 
-[kinetics]
+[model.parameters]
+rho = 0.64
 beta = 1.6
 alpha = 0.21
 theta = 0.0205
 kappa = 0.07
 mu = 0.015
 gamma = 0.00005
-
-[noise]
 sigma = 1e-5
-seed = 3
 
-[lattice]
+[model.numerics]
 domain_radius = 60
 stop_radius = 40
 max_steps = 5000
 
-[[changes]]
+[[model.schedule]]
 step = 300
 beta = 2.2
 """
@@ -55,8 +53,8 @@ def test_grow_then_quicklook(tmp_path, monkeypatch, capsys, caplog):
         f"{crystal_path}: {load_result(crystal_path).duration} steps, tip radius 40 sites"
     ]
     result = load_result(crystal_path)
-    assert result.parameters["name"] == "cli-test"
-    assert result.parameters["changes"][0]["beta"] == 2.2
+    assert result.recipe["name"] == "cli-test"
+    assert result.recipe["model"]["schedule"] == [{"step": 300, "vapor_factor": 1.0, "beta": 2.2}]
     assert result.extent == 40
     assert result.provenance["operation"] == "grow"
 

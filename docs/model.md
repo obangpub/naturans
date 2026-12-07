@@ -57,35 +57,64 @@ Without noise, the update conserves the total mass *b* + *c* + *d* summed over a
 
 ## Parameters
 
-Each parameter is set in the configuration file under the name in the second column. The ranges are those of the 26 parameter sets published with the model [1], which `naturans explore --published` grows.
+Each parameter is set in the `[model.parameters]` table of a recipe under the name in the second column. The ranges are those of the 26 parameter sets published with the model [1], which `naturans explore --published` grows.
 
-| Symbol | Configuration entry | Role | Range in the published sets |
+| Symbol | Recipe entry | Role | Range in the published sets |
 | ------- | ------------- | ------------- | ------------- |
-| ρ | `vapor.rho` | Vapor density far from the crystal; plays the role of supersaturation | 0.35 to 0.8 |
-| β | `kinetics.beta` | Attachment threshold at tips and flat edges; sets the attachment anisotropy | 1.06 to 2.9 |
-| α | `kinetics.alpha` | Threshold of the knife-edge rule | 0.001 to 0.6 |
-| θ | `kinetics.theta` | Vapor level below which the knife-edge rule applies | 0.001 to 0.112 |
-| κ | `kinetics.kappa` | Fraction of arriving vapor that freezes directly | 0.0001 to 0.15 |
-| μ | `kinetics.mu` | Melting rate of the quasi-liquid layer | 0.015 to 0.14 |
-| γ | `kinetics.gamma` | Melting rate of unattached ice | 10<sup>−6</sup> to 0.01 |
-| σ | `noise.sigma` | Amplitude of the random vapor perturbation | 0 to 5 × 10<sup>−5</sup> |
+| ρ | `rho` | Vapor density far from the crystal; plays the role of supersaturation | 0.35 to 0.8 |
+| β | `beta` | Attachment threshold at tips and flat edges; sets the attachment anisotropy | 1.06 to 2.9 |
+| α | `alpha` | Threshold of the knife-edge rule | 0.001 to 0.6 |
+| θ | `theta` | Vapor level below which the knife-edge rule applies | 0.001 to 0.112 |
+| κ | `kappa` | Fraction of arriving vapor that freezes directly | 0.0001 to 0.15 |
+| μ | `mu` | Melting rate of the quasi-liquid layer | 0.015 to 0.14 |
+| γ | `gamma` | Melting rate of unattached ice | 10<sup>−6</sup> to 0.01 |
+| σ | `sigma` | Amplitude of the random vapor perturbation | 0 to 5 × 10<sup>−5</sup> |
 
 The single-parameter sweeps in the published sets show how the main parameters act. Raising ρ from 0.40 to 0.50 moves the crystal from a plate through a sectored plate to a dendrite. Raising β from 1.9 to 2.7 moves it from a fern through a dendrite to a sectored plate. Raising μ from 0.04 to 0.08 moves it from a delicate stellar dendrite to a stellar plate. Raising κ from 0.003 to 0.03 adds side branches.
 
-The remaining entries set the run itself. `noise.seed` selects the noise pattern. `lattice.domain_radius` is the radius of the hexagonal domain in sites, `lattice.stop_radius` the tip radius at which growth stops, and `lattice.max_steps` a limit on the number of steps.
+The remaining entries set the run itself. `model.seed` selects the noise pattern. In `[model.numerics]`, `domain_radius` is the radius of the hexagonal domain in sites, `stop_radius` the tip radius at which growth stops, `max_steps` a limit on the number of steps, and `boundary` the kind of domain edge.
 
 ### Changing environment
 
-Two extensions describe a crystal whose surroundings change as it falls. A vapor drift (`vapor.drift`) multiplies the vapor field by 1 + drift at every step, which represents air that grows steadily more or less saturated. A schedule of changes (`[[changes]]` tables) acts at chosen steps: each change can multiply the vapor field once (`vapor_factor`), replace the drift (`vapor_drift`), and replace any kinetic parameter from that step on.
+Two extensions describe a crystal whose surroundings change as it falls. A vapor drift (`vapor_drift` in `[model.parameters]`) multiplies the vapor field by 1 + drift at every step, which represents air that grows steadily more or less saturated. A schedule of changes (`[[model.schedule]]` tables) acts at chosen steps: each change can multiply the vapor field once (`vapor_factor`), replace the drift (`vapor_drift`), and replace any of β, α, θ, κ, μ, and γ from that step on. A change lists only what it changes, and earlier changes stay in force.
+
+### Recipe
+
+A recipe holds everything needed to grow a crystal and render it, and `naturans grow recipe.toml` grows it:
+
+```toml
+name = "stellar-dendrite"
+
+[model]
+id = "snowcrystal.gravner-griffeath"
+version = "1"
+seed = 0
+
+[model.parameters]
+rho = 0.64
+beta = 1.6
+alpha = 0.21
+theta = 0.0205
+kappa = 0.07
+mu = 0.015
+gamma = 0.00005
+
+[model.numerics]
+domain_radius = 180
+stop_radius = 120
+max_steps = 20000
+```
+
+Recipes can also be JSON, and they can carry a `[render]` section with the look ([rendering.md](rendering.md)). The model version changes whenever the same recipe would grow a different crystal, and a recipe made with another version is rejected rather than silently grown differently. Files in the older layout, with `[vapor]`, `[kinetics]`, `[noise]`, and `[lattice]` tables, are still read.
 
 ## Numerical implementation
 
 The simulation is in `src/naturans/simulation.py` and is compiled with Numba.
 
 - **Lattice storage.** Site (*i*, *j*) of the triangular lattice is stored at element (*i*, *j*) of a square array, in axial coordinates. Its Cartesian position is (*i* − *j*/2, *j*√3/2) bond lengths from the array origin, and its six neighbor offsets are (±1, 0), (0, ±1), and ±(1, 1).
-- **Domain.** The simulation runs in a hexagon of sites centered on the seed. By default the edge of the hexagon reflects vapor, so the domain is closed and conserves mass. A reservoir edge (`vapor.boundary = "reservoir"`) instead holds the vapor just outside the domain at ρ. Gravner and Griffeath recommend a domain 50 % larger than the final crystal for fast-growing dendrites and at least twice as large for slow-growing stellar plates [1]; the published sets in naturans use a domain radius 1.5 times the stop radius.
+- **Domain.** The simulation runs in a hexagon of sites centered on the seed. By default the edge of the hexagon reflects vapor, so the domain is closed and conserves mass. A reservoir edge (`boundary = "reservoir"` in `[model.numerics]`) instead holds the vapor just outside the domain at ρ. Gravner and Griffeath recommend a domain 50 % larger than the final crystal for fast-growing dendrites and at least twice as large for slow-growing stellar plates [1]; the published sets in naturans use a domain radius 1.5 times the stop radius.
 - **Exact symmetry.** Floating-point addition is not associative, so a fixed summation order would break the sixfold symmetry at the level of rounding error, and the deterministic dynamics would amplify that error into visible asymmetry. The seven-term sums are therefore formed in an order that every lattice symmetry preserves: opposite neighbors are paired first, and the three pair sums are added smallest first. Any asymmetry in a crystal comes from the noise alone.
-- **Reproducible noise.** The random sign in the noise step is a hash of the seed, the step number, and the site index, computed with the SplitMix64 mixing function, not drawn from a sequential generator. The result is therefore the same for any number of threads, and a configuration with its seed reproduces a crystal bit for bit.
+- **Reproducible noise.** The random sign in the noise step is a hash of the seed, the step number, and the site index, computed with the SplitMix64 mixing function, not drawn from a sequential generator. The result is therefore the same for any number of threads, and a recipe with its seed reproduces a crystal bit for bit.
 - **Parallel update.** Diffusion and noise run over the rows of the domain in parallel. Freezing, attachment, and melting visit only the hexagon that encloses the current crystal. The decision to attach is made in parallel, and the attachments are then applied serially, because each one updates the neighbor counts of adjacent rows.
 - **Stopping.** Growth stops when the farthest attached site reaches the stop radius, or after the maximum number of steps.
 

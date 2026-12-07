@@ -7,8 +7,6 @@ from naturans.config import (
     EnvironmentChange,
     Kinetics,
     growth_config_from_dict,
-    load_candidate_configs,
-    load_growth_config,
 )
 from naturans.published import PUBLISHED_PARAMETER_SETS
 
@@ -120,47 +118,3 @@ def test_every_published_parameter_set_builds_a_valid_config():
     for parameter_set in PUBLISHED_PARAMETER_SETS:
         config = parameter_set.to_growth_config(stop_radius=100, max_steps=1000)
         assert growth_config_from_dict(config.to_dict()) == config
-
-
-CANDIDATES_TOML = """
-[defaults]
-lattice = { domain_radius = 90, stop_radius = 60, max_steps = 1000 }
-noise = { sigma = 1e-6, seed = 4 }
-kinetics = { beta = 1.3, alpha = 0.08, theta = 0.025, kappa = 0.003, mu = 0.07, gamma = 5e-5 }
-
-[[candidates]]
-name = "first"
-vapor = { rho = 0.5 }
-
-[[candidates]]
-name = "second"
-vapor = { rho = 0.6 }
-kinetics = { mu = 0.1 }
-noise = { seed = 5 }
-"""
-
-
-def test_candidates_are_merged_over_the_defaults_table_by_table(tmp_path):
-    path = tmp_path / "explore.toml"
-    path.write_text(CANDIDATES_TOML, encoding="utf-8")
-    first, second = load_candidate_configs(path)
-    assert (first.name, first.rho, first.kinetics.mu, first.seed) == ("first", 0.5, 0.07, 4)
-    assert (second.rho, second.kinetics.mu, second.seed, second.sigma) == (0.6, 0.1, 5, 1e-6)
-    assert second.kinetics.beta == 1.3 and second.stop_radius == 60
-
-
-def test_candidate_errors_name_the_file_and_repeated_names_are_rejected(tmp_path):
-    path = tmp_path / "explore.toml"
-    path.write_text(CANDIDATES_TOML.replace('"second"', '"first"'), encoding="utf-8")
-    with pytest.raises(ConfigError, match="explore.toml.*repeat: first"):
-        load_candidate_configs(path)
-    path.write_text(CANDIDATES_TOML.replace("mu = 0.1", "mu = 2.0"), encoding="utf-8")
-    with pytest.raises(ConfigError, match="explore.toml.*mu"):
-        load_candidate_configs(path)
-
-
-def test_load_error_names_the_file(tmp_path):
-    path = tmp_path / "broken.toml"
-    path.write_text('name = "x"\n[vapor]\nrho = 0.5\n', encoding="utf-8")
-    with pytest.raises(ConfigError, match="broken.toml"):
-        load_growth_config(path)

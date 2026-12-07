@@ -55,7 +55,8 @@ def test_snow_crystal_binds_the_four_roles_to_its_fields(result):
     assert result.role("height") is result.fields["crystal_mass"]
     assert result.info["attach_step"].units == "steps"
     assert result.extent == 30.0 and result.duration > 0
-    assert result.parameters["name"] == "results-test"
+    assert result.recipe["name"] == "results-test"
+    assert result.recipe["model"]["id"] == "snowcrystal.gravner-griffeath"
     assert result.provenance["operation"] == "grow"
 
 
@@ -107,7 +108,7 @@ def test_saved_result_loads_back_complete(result, tmp_path):
     assert dict(loaded.info) == dict(result.info)
     assert (loaded.extent, loaded.duration) == (result.extent, result.duration)
     assert dict(loaded.model) == dict(result.model)
-    assert dict(loaded.parameters) == dict(result.parameters)
+    assert dict(loaded.recipe) == dict(result.recipe)
     for name, values in result.fields.items():
         assert loaded.fields[name].dtype == values.dtype
         assert np.array_equal(loaded.fields[name], values)
