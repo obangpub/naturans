@@ -9,13 +9,13 @@ from pathlib import Path
 from PIL import Image
 
 from naturans.api import as_recipe, with_changes
+from naturans.cache import cache_info, clear_cache, grow_result
 from naturans.explore import grow_gallery, perturbed_candidates, preset_candidates
 from naturans.look import RenderSettings, load_render_settings, save_render_settings
 from naturans.presets import get_preset, presets
 from naturans.recipe import growth_config, load_recipe, load_recipe_list, save_recipe
 from naturans.render import read_png_provenance, render_quicklook, save_render
 from naturans.results import load_result, save_result
-from naturans.simulation import crystal_result, grow_crystal
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +28,7 @@ def main() -> None:
     grow.add_argument("source", help="preset id, or recipe file (.toml or .json)")
     grow.add_argument("--seed", type=int, help="replace the recipe's seed")
     grow.add_argument("--stop-radius", type=int, help="grow to this tip radius instead")
+    grow.add_argument("--no-cache", action="store_true", help="grow again even if cached")
     grow.add_argument("--output", type=Path, help="result file (default output/runs/<name>.npz)")
     grow.set_defaults(run=_grow)
 
@@ -72,6 +73,10 @@ def main() -> None:
     preset.add_argument("output", type=Path, help="recipe file (.toml or .json)")
     preset.set_defaults(run=_write_preset)
 
+    cache = commands.add_parser("cache", help="show where cached results are, or clear them")
+    cache.add_argument("--clear", action="store_true", help="delete every cached result")
+    cache.set_defaults(run=_cache)
+
     provenance = commands.add_parser(
         "provenance", help="print the provenance record embedded in a rendered image"
     )
@@ -88,11 +93,10 @@ def _grow(arguments: argparse.Namespace) -> None:
     recipe = with_changes(
         as_recipe(arguments.source), seed=arguments.seed, stop_radius=arguments.stop_radius
     )
-    config = growth_config(recipe)
-    output = arguments.output or Path("output") / "runs" / f"{config.name}.npz"
-    crystal = grow_crystal(config, progress=_log_progress)
-    save_result(crystal_result(crystal), output)
-    print(f"{output}: {crystal.steps} steps, tip radius {crystal.tip_radius} sites")
+    output = arguments.output or Path("output") / "runs" / f"{recipe.name}.npz"
+    result = grow_result(recipe, use_cache=not arguments.no_cache, progress=_log_progress)
+    save_result(result, output)
+    print(f"{output}: {result.duration} steps, tip radius {result.extent:.0f} sites")
 
 
 def _log_progress(step: int, tip_radius: int) -> None:
@@ -143,6 +147,14 @@ def _write_preset(arguments: argparse.Namespace) -> None:
     entry = get_preset(arguments.id)
     save_recipe(entry.recipe, arguments.output)
     print(arguments.output)
+
+
+def _cache(arguments: argparse.Namespace) -> None:
+    if arguments.clear:
+        print(f"deleted {clear_cache()} cached results")
+        return
+    info = cache_info()
+    print(f"{info.directory}: {info.entries} results, {info.size_bytes / 1e6:.1f} MB")
 
 
 if __name__ == "__main__":

@@ -130,3 +130,14 @@ def test_grow_takes_a_preset_id_with_seed_and_size(tmp_path, monkeypatch):
     assert result.recipe["name"] == "lace"
     assert result.recipe["model"]["seed"] == 4
     assert result.extent == 30
+
+
+def test_cache_is_shown_and_cleared(monkeypatch, capsys):
+    from naturans.api import grow
+
+    grow("fern-star", stop_radius=20)
+    capsys.readouterr()
+    _run(monkeypatch, "cache")
+    assert ": 1 results," in capsys.readouterr().out
+    _run(monkeypatch, "cache", "--clear")
+    assert capsys.readouterr().out.strip() == "deleted 1 cached results"

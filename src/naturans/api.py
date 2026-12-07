@@ -13,6 +13,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from naturans.cache import grow_result
 from naturans.config import GrowthConfig
 from naturans.explore import perturbed_candidates
 from naturans.look import RenderSettings, load_render_settings
@@ -33,7 +34,6 @@ from naturans.render import (
     write_png,
 )
 from naturans.results import FieldResult, load_result, save_result
-from naturans.simulation import crystal_result, grow_crystal
 
 RecipeSource = str | Path | Recipe | Preset
 LookSource = RenderSettings | str | Path | None
@@ -99,16 +99,17 @@ def grow(
     *,
     seed: int | None = None,
     stop_radius: int | None = None,
+    cache: bool = True,
     progress: Callable[[int, int], None] | None = None,
 ) -> Specimen:
     """Grow a specimen from a preset id, a recipe file, a Recipe, or a Preset.
 
     seed replaces the recipe's seed. stop_radius grows the crystal to another size, with a
-    domain DOMAIN_RATIO times as large. progress(step, tip_radius) is called as it grows.
+    domain DOMAIN_RATIO times as large. A result already in the cache is reused unless cache
+    is False (see cache.py). progress(step, tip_radius) is called while growing.
     """
     recipe = with_changes(as_recipe(source), seed=seed, stop_radius=stop_radius)
-    crystal = grow_crystal(growth_config(recipe), progress=progress)
-    return Specimen(recipe, crystal_result(crystal))
+    return Specimen(recipe, grow_result(recipe, use_cache=cache, progress=progress))
 
 
 def load(path: str | Path) -> Specimen:
