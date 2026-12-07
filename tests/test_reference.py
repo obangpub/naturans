@@ -34,15 +34,18 @@ RENDER_TOLERANCE = (2, 0.1)
 
 # thin branches, a broad plate with vapor drift, and the vapor noise
 FIXTURES = ("fig02-stellar-dendrite", "fig02-sectored-plate", "fig16-noisy-dendrite")
+# one fixture is also rendered at a size where the bloom is computed on a reduced image; its
+# reference was made with the bloom computed at full size
+LARGE_FIXTURE, LARGE_SIZE = "fig02-stellar-dendrite", 1024
 
 
 def fixture_config(label: str) -> GrowthConfig:
     return preset_config(get_preset(label), stop_radius=60, max_steps=20000, seed=1)
 
 
-def render_reference_image(crystal: Crystal) -> np.ndarray:
-    """The default look at RENDER_SIZE, exported as 8-bit sRGB."""
-    linear = render_image(crystal_result(crystal), RenderSettings(size=RENDER_SIZE))
+def render_reference_image(crystal: Crystal, size: int = RENDER_SIZE) -> np.ndarray:
+    """The default look at the given size, exported as 8-bit sRGB."""
+    linear = render_image(crystal_result(crystal), RenderSettings(size=size))
     return np.asarray(encode_srgb8(linear, DITHER_SEED))
 
 
@@ -67,10 +70,14 @@ def test_fixture_grows_into_its_reference_crystal(label, regenerate):
         assert np.array_equal(grown_field, reference_field), field
 
 
-@pytest.mark.parametrize("label", FIXTURES)
-def test_render_of_reference_crystal_matches_its_reference_image(label, regenerate, tmp_path):
-    path = REFERENCE_DIR / f"{label}.png"
-    rendered = render_reference_image(load_crystal(REFERENCE_DIR / f"{label}.npz"))
+@pytest.mark.parametrize(
+    ("label", "size"),
+    [(label, RENDER_SIZE) for label in FIXTURES] + [(LARGE_FIXTURE, LARGE_SIZE)],
+)
+def test_render_of_reference_crystal_matches_its_reference_image(label, size, regenerate, tmp_path):
+    name = label if size == RENDER_SIZE else f"{label}-{size}"
+    path = REFERENCE_DIR / f"{name}.png"
+    rendered = render_reference_image(load_crystal(REFERENCE_DIR / f"{label}.npz"), size)
     if regenerate:
         Image.fromarray(rendered).save(path)
     reference = np.asarray(Image.open(path).convert("RGB"))
@@ -79,9 +86,9 @@ def test_render_of_reference_crystal_matches_its_reference_image(label, regenera
     difference = np.abs(rendered.astype(np.int16) - reference.astype(np.int16))
     largest, mean = int(difference.max()), float(difference.mean())
     if largest > RENDER_TOLERANCE[0] or mean > RENDER_TOLERANCE[1]:
-        Image.fromarray(rendered).save(tmp_path / f"{label}.png")
+        Image.fromarray(rendered).save(tmp_path / f"{name}.png")
         pytest.fail(
-            f"{label}: largest difference {largest} levels, mean {mean:.3f} "
+            f"{name}: largest difference {largest} levels, mean {mean:.3f} "
             f"(allowed {RENDER_TOLERANCE[0]} and {RENDER_TOLERANCE[1]}); "
             f"new render saved to {tmp_path}"
         )

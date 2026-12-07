@@ -189,3 +189,20 @@ def test_first_ice_is_warmer_than_the_last(crystal):
     assert warmth(image, center) > warmth(image, outer)
     assert warmth(image, center) > warmth(neutral, center)
     assert warmth(image, outer) < warmth(neutral, outer)
+
+
+def test_reduced_bloom_blur_is_close_to_the_full_blur(crystal):
+    from scipy import ndimage
+
+    from naturans.render import _reduced_blur
+
+    plane = render_image(crystal, _settings(512, bloom=False))[..., 1]
+    sigma = 12.0
+    exact = ndimage.gaussian_filter(plane, sigma)
+    # factor 6 is what the renderer uses for this sigma; the bloom adds 6 % of the blur, so
+    # the image moves by under 0.001 in linear light. The 1024-pixel reference render checks
+    # the effect in 8-bit levels
+    for factor, largest in ((2, 0.002), (3, 0.005), (6, 0.02)):
+        error = np.abs(_reduced_blur(plane, sigma, factor) - exact)
+        assert error.shape == plane.shape
+        assert error.max() < largest and error.mean() < 0.001

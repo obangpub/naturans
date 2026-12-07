@@ -341,14 +341,37 @@ def _add_contours(
     image += linear_rgb(layer.color) * line[..., None]
 
 
+# the bloom is computed on an image reduced so that its sigma is about this many pixels
+_BLOOM_REDUCED_SIGMA = 2.0
+
+
 def _add_bloom(image: np.ndarray, size: int, post: Post) -> None:
     if post.bloom_strength <= 0.0:
         return
     sigma = post.bloom_radius * size
+    factor = int(sigma // _BLOOM_REDUCED_SIGMA)
     for channel in range(3):
-        image[..., channel] += post.bloom_strength * ndimage.gaussian_filter(
-            image[..., channel], sigma
-        )
+        if factor <= 1:
+            glow = ndimage.gaussian_filter(image[..., channel], sigma)
+        else:
+            glow = _reduced_blur(image[..., channel], sigma, factor)
+        image[..., channel] += post.bloom_strength * glow
+
+
+def _reduced_blur(plane: np.ndarray, sigma: float, factor: int) -> np.ndarray:
+    """Gaussian blur of a plane, computed on a copy reduced by factor and scaled back up.
+
+    The blur is smooth on the scale of the reduction, so averaging blocks of pixels, blurring,
+    and interpolating linearly back to full size changes it very little and saves most of
+    the work.
+    """
+    size = plane.shape[0]
+    blocks = -(-size // factor)
+    padded = np.pad(plane, ((0, blocks * factor - size), (0, blocks * factor - size)), "edge")
+    reduced = padded.reshape(blocks, factor, blocks, factor).mean(axis=(1, 3))
+    blurred = ndimage.gaussian_filter(reduced, sigma / factor)
+    enlarged = ndimage.zoom(blurred, factor, order=1, grid_mode=True, mode="nearest")
+    return enlarged[:size, :size]
 
 
 def _soft_clip(image: np.ndarray, knee: float = 0.8) -> np.ndarray:
