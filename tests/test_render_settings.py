@@ -19,7 +19,7 @@ from naturans.render import (
     save_render,
     save_render_settings,
 )
-from naturans.simulation import grow_crystal
+from naturans.simulation import crystal_result, grow_crystal
 
 
 @pytest.fixture(scope="module")
@@ -34,7 +34,7 @@ def crystal():
         stop_radius=30,
         max_steps=5000,
     )
-    return grow_crystal(config)
+    return crystal_result(grow_crystal(config))
 
 
 def _field_names(cls) -> set[str]:

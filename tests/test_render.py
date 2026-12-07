@@ -5,7 +5,7 @@ import pytest
 
 from naturans.color import linear_rgb, linear_to_srgb, smoothstep, srgb_to_linear
 from naturans.render import RenderStyle, Scene, render_quicklook, render_scene
-from naturans.simulation import grow_crystal
+from naturans.simulation import crystal_result, grow_crystal
 
 
 @pytest.fixture(scope="module")
@@ -20,7 +20,7 @@ def crystal():
         stop_radius=50,
         max_steps=5000,
     )
-    return grow_crystal(config)
+    return crystal_result(grow_crystal(config))
 
 
 def _disk(size: int, center_x: float, center_y: float, radius: float) -> np.ndarray:
@@ -111,19 +111,19 @@ def test_growth_time_follows_the_attachment_order(crystal, scale):
     from naturans.render import growth_time
 
     time = growth_time(crystal, scale)
-    attached = crystal.attached
+    attached = crystal.role("occupancy")
     assert (time[~attached] == -1.0).all()
     assert time[attached].min() >= 0.0 and time[attached].max() == pytest.approx(1.0)
-    order = np.argsort(crystal.attach_step[attached], kind="stable")
+    order = np.argsort(crystal.role("growth_time")[attached], kind="stable")
     assert (np.diff(time[attached][order]) >= 0.0).all()
-    center = crystal.attached.shape[0] // 2
+    center = attached.shape[0] // 2
     assert time[center, center] == time[attached].min()
 
 
 def test_fraction_grown_scale_is_spread_evenly_over_the_sites(crystal):
     from naturans.render import growth_time
 
-    fraction = growth_time(crystal, "fraction_grown")[crystal.attached]
+    fraction = growth_time(crystal, "fraction_grown")[crystal.role("occupancy")]
     assert np.median(fraction) == pytest.approx(0.5, abs=0.02)
     with pytest.raises(ValueError, match="scale"):
         growth_time(crystal, "seconds")

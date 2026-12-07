@@ -1,9 +1,10 @@
-"""Render a simulated crystal from its lattice fields.
+"""Render a model result from the fields bound to its roles.
 
-Only four simulated fields go into the image: which sites are ice, how much ice each site
-holds, the step when each site joined the crystal, and the vapor around it. The ice mass is
-lit as if it were thickness, the attachment step sets the hue (gold for the first ice, blue
-for the last), and the vapor shows up as a faint halo and contour lines.
+Four roles go into the image: occupancy (which sites belong to the structure), height (for a
+snow crystal, the ice per site), growth_time (when each site joined), and environment (the
+field the structure grew in, the vapor for a snow crystal). Height is lit as if it were
+thickness, growth time sets the hue (gold for the first growth, blue for the last), and the
+environment shows up as a faint halo and contour lines.
 """
 
 import json
@@ -25,7 +26,8 @@ from naturans.config import GrowthConfig, growth_config_from_dict
 from naturans.lattice import ROW_HEIGHT, Viewport, resample_to_image
 from naturans.provenance import provenance_record
 from naturans.raster import encode_srgb8, srgb_icc_profile
-from naturans.simulation import Crystal, crystal_hash
+from naturans.results import FieldResult, result_hash
+from naturans.simulation import MODEL_ID
 
 GrowthTimeScale = Literal["fraction_grown", "steps"]
 
@@ -60,12 +62,12 @@ class Scene:
         float, Field(description="rotation in radians; the default points a branch straight up")
     ] = BRANCH_UP
 
-    def viewport(self, crystal: Crystal) -> Viewport:
+    def viewport(self, result: FieldResult) -> Viewport:
         return Viewport(
             image_size=self.canvas_size,
             center_col=self.center_x * (self.canvas_size - 1),
             center_row=self.center_y * (self.canvas_size - 1),
-            sites_per_pixel=2.0 * crystal.tip_radius / (self.crystal_diameter * self.canvas_size),
+            sites_per_pixel=2.0 * result.extent / (self.crystal_diameter * self.canvas_size),
             rotation=self.rotation,
         )
 
@@ -250,12 +252,12 @@ def render_settings_schema() -> dict[str, Any]:
     return _SETTINGS_ADAPTER.json_schema()
 
 
-def render_scene(crystal: Crystal, scene: Scene, style: RenderStyle) -> np.ndarray:
-    """Render the crystal and its vapor field as a linear-light float32 RGB image."""
-    viewport = scene.viewport(crystal)
+def render_scene(result: FieldResult, scene: Scene, style: RenderStyle) -> np.ndarray:
+    """Render the structure and its environment as a linear-light float32 RGB image."""
+    viewport = scene.viewport(result)
     image = _background(scene, style)
-    ice_rgb, ice_opacity, ice_alpha = _ice(crystal, viewport, style)
-    _add_vapor_field(image, crystal, viewport, style, 1.0 - ice_alpha)
+    ice_rgb, ice_opacity, ice_alpha = _ice(result, viewport, style)
+    _add_vapor_field(image, result, viewport, style, 1.0 - ice_alpha)
     image *= (1.0 - ice_opacity)[..., None]
     image += ice_rgb
     del ice_rgb, ice_opacity, ice_alpha
@@ -269,22 +271,26 @@ PNG_RECIPE_KEY = "naturans-recipe"
 PNG_PROVENANCE_KEY = "naturans-provenance"
 
 
-def save_render(crystal: Crystal, settings: RenderSettings, path: Path) -> None:
-    """Render the crystal and save it as an 8-bit sRGB PNG with an embedded ICC profile.
+def save_render(result: FieldResult, settings: RenderSettings, path: Path) -> None:
+    """Render a result and save it as an 8-bit sRGB PNG with an embedded ICC profile.
 
-    The file also carries its recipe, the growth configuration and the render settings, from
+    The file also carries its recipe, the model's parameters and the render settings, from
     which the same image can be made again, and a provenance record of the render and of the
-    growth before it.
+    model run before it.
     """
-    linear = render_scene(crystal, settings.scene, settings.style)
+    linear = render_scene(result, settings.scene, settings.style)
     image = encode_srgb8(linear, settings.dither_seed)
     settings_document = render_settings_to_dict(settings)
-    recipe = {"growth": crystal.config.to_dict(), "render": settings_document}
+    recipe = {
+        "model": dict(result.model),
+        "parameters": dict(result.parameters),
+        "render": settings_document,
+    }
     provenance = provenance_record(
         "render",
         settings_document,
-        inputs={"crystal": crystal_hash(crystal)},
-        input_provenance={"crystal": crystal.provenance},
+        inputs={"result": result_hash(result)},
+        input_provenance={"result": result.provenance},
     )
     text = PngInfo()
     text.add_itxt(PNG_RECIPE_KEY, tomli_w.dumps(recipe), zip=True)
@@ -296,7 +302,13 @@ def save_render(crystal: Crystal, settings: RenderSettings, path: Path) -> None:
 def read_png_recipe(path: Path) -> tuple[GrowthConfig, RenderSettings]:
     """The growth configuration and render settings embedded by save_render."""
     recipe = tomllib.loads(_png_text(path, PNG_RECIPE_KEY))
-    return growth_config_from_dict(recipe["growth"]), render_settings_from_dict(recipe["render"])
+    model_id = recipe["model"]["id"]
+    if model_id != MODEL_ID:
+        raise ValueError(f"{path} was made with model {model_id!r}, which naturans cannot rerun")
+    return (
+        growth_config_from_dict(recipe["parameters"]),
+        render_settings_from_dict(recipe["render"]),
+    )
 
 
 def read_png_provenance(path: Path) -> dict[str, Any]:
@@ -313,7 +325,7 @@ def _png_text(path: Path, key: str) -> str:
 
 
 def _background(scene: Scene, style: RenderStyle) -> np.ndarray:
-    """Radial gradient centered on the crystal, darkest at the far corners."""
+    """Radial gradient centered on the structure, darkest at the far corners."""
     size = scene.canvas_size
     cols = (np.arange(size, dtype=np.float32) / (size - 1) - scene.center_x)[None, :]
     rows = (np.arange(size, dtype=np.float32) / (size - 1) - scene.center_y)[:, None]
@@ -327,9 +339,9 @@ def _background(scene: Scene, style: RenderStyle) -> np.ndarray:
 
 
 def _ice(
-    crystal: Crystal, viewport: Viewport, style: RenderStyle
+    result: FieldResult, viewport: Viewport, style: RenderStyle
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Return the lit crystal (premultiplied RGB), its opacity, and its outline coverage.
+    """Return the lit structure (premultiplied RGB), its opacity, and its outline coverage.
 
     Ice mass is treated as thickness. As in dark-field microscopy, flat ice stays faint and the
     light comes from wherever the thickness changes, because only light bent by a slope
@@ -337,11 +349,13 @@ def _ice(
     """
     pixels_per_site = viewport.pixels_per_site
     sigma = style.surface_smoothing * pixels_per_site
-    attached = crystal.attached.astype(np.float64)
+    occupied = result.role("occupancy")
+    mass = result.role("height")
+    attached = occupied.astype(np.float64)
     coverage = ndimage.gaussian_filter(resample_to_image(attached, viewport), sigma)
-    reference_mass = float(np.percentile(crystal.crystal_mass[crystal.attached], 99.0))
+    reference_mass = float(np.percentile(mass[occupied], 99.0))
     height = ndimage.gaussian_filter(
-        resample_to_image(crystal.crystal_mass * attached / reference_mass, viewport), sigma
+        resample_to_image(mass * attached / reference_mass, viewport), sigma
     )
 
     half_edge = 0.5 * style.edge_softness / (1.5 * pixels_per_site)
@@ -355,7 +369,7 @@ def _ice(
     )
     clarity = 1.0 - style.interior_clarity * interior
     del interior
-    tint = _growth_time_tint(crystal, viewport, style, coverage, sigma)
+    tint = _growth_time_tint(result, viewport, style, coverage, sigma)
     del coverage
 
     # shadowgraph: a ridge focuses the light passing through it and a groove spreads it out
@@ -410,25 +424,26 @@ def _ice(
     return rgb.astype(np.float32), opacity.astype(np.float32), alpha.astype(np.float32)
 
 
-def growth_time(crystal: Crystal, scale: GrowthTimeScale = "fraction_grown") -> np.ndarray:
-    """When each site joined the crystal, from 0 to 1 (-1 outside the crystal).
+def growth_time(result: FieldResult, scale: GrowthTimeScale = "fraction_grown") -> np.ndarray:
+    """When each site joined the structure, from 0 to 1 (-1 outside it).
 
-    "steps" is the attachment step over the total number of steps. "fraction_grown" is the
-    fraction of the final crystal already grown at that step. It keeps the order of growth but
-    spreads the scale evenly over the area, since most of a dendrite's area grows late.
+    "steps" is the growth_time step over the duration of the run. "fraction_grown" is the
+    fraction of the final structure already grown at that step. It keeps the order of growth
+    but spreads the scale evenly over the area, since most of a dendrite's area grows late.
     """
-    attach_step = crystal.attach_step
+    occupied = result.role("occupancy")
+    step = result.role("growth_time")
     if scale == "steps":
-        return np.where(crystal.attached, attach_step / max(crystal.steps, 1), -1.0)
+        return np.where(occupied, step / max(result.duration, 1), -1.0)
     if scale != "fraction_grown":
         raise ValueError(f"unknown growth time scale {scale!r}")
-    sorted_steps = np.sort(attach_step[crystal.attached])
-    grown_by_step = np.searchsorted(sorted_steps, attach_step, side="right") / sorted_steps.size
-    return np.where(crystal.attached, grown_by_step, -1.0)
+    sorted_steps = np.sort(step[occupied])
+    grown_by_step = np.searchsorted(sorted_steps, step, side="right") / sorted_steps.size
+    return np.where(occupied, grown_by_step, -1.0)
 
 
 def _growth_time_tint(
-    crystal: Crystal, viewport: Viewport, style: RenderStyle, coverage: np.ndarray, sigma: float
+    result: FieldResult, viewport: Viewport, style: RenderStyle, coverage: np.ndarray, sigma: float
 ) -> np.ndarray:
     """Hue of the ice at each pixel from its growth time, scaled to unit luminance.
 
@@ -436,10 +451,10 @@ def _growth_time_tint(
     """
     if not style.age_colors:
         return np.ones((*coverage.shape, 3), dtype=np.float32)
-    attached = crystal.attached.astype(np.float64)
+    attached = result.role("occupancy").astype(np.float64)
     weighted_time = ndimage.gaussian_filter(
         resample_to_image(
-            np.clip(growth_time(crystal, style.age_scale), 0.0, 1.0) * attached, viewport
+            np.clip(growth_time(result, style.age_scale), 0.0, 1.0) * attached, viewport
         ),
         sigma,
     )
@@ -458,15 +473,16 @@ def _growth_time_tint(
 
 def _add_vapor_field(
     image: np.ndarray,
-    crystal: Crystal,
+    result: FieldResult,
     viewport: Viewport,
     style: RenderStyle,
     visibility: np.ndarray,
 ) -> None:
     """Draw the depletion halo and the vapor contour lines onto the background."""
     pixels_per_site = viewport.pixels_per_site
-    far_vapor = float(crystal.vapor.max())
-    vapor = resample_to_image(crystal.vapor / far_vapor, viewport)
+    environment = result.role("environment")
+    far_vapor = float(environment.max())
+    vapor = resample_to_image(environment / far_vapor, viewport)
     vapor = ndimage.gaussian_filter(vapor, 1.5 * pixels_per_site)
 
     # fade out before the edge of the simulation domain shows up in the picture
@@ -474,7 +490,7 @@ def _add_vapor_field(
     cols = (np.arange(size, dtype=np.float32) - viewport.center_col)[None, :]
     rows = (np.arange(size, dtype=np.float32) - viewport.center_row)[:, None]
     radius_sites = np.sqrt(cols * cols + rows * rows) * viewport.sites_per_pixel
-    domain_inradius = crystal.config.domain_radius * ROW_HEIGHT
+    domain_inradius = result.lattice.domain_radius * ROW_HEIGHT
     window = 1.0 - smoothstep(0.72 * domain_inradius, 0.96 * domain_inradius, radius_sites)
     window *= visibility
     del radius_sites
@@ -524,23 +540,26 @@ def _unit(vector: tuple[float, float, float]) -> np.ndarray:
     return array / np.linalg.norm(array)
 
 
-def render_quicklook(crystal: Crystal, image_size: int, margin: float = 1.12) -> np.ndarray:
+def render_quicklook(result: FieldResult, image_size: int, margin: float = 1.12) -> np.ndarray:
     """Quick diagnostic picture, as an (image_size, image_size, 3) uint8 array.
 
     Thick ice is bright. The vapor is dark blue, darkest where the crystal has used it up.
     """
-    viewport = Viewport.centered(
-        image_size, 2.0 * margin * crystal.tip_radius / image_size, BRANCH_UP
+    viewport = Viewport.centered(image_size, 2.0 * margin * result.extent / image_size, BRANCH_UP)
+    occupied, mass, environment = (
+        result.role("occupancy"),
+        result.role("height"),
+        result.role("environment"),
     )
-    attached = crystal.attached.astype(np.float64)
+    attached = occupied.astype(np.float64)
     coverage = resample_to_image(attached, viewport)
-    ice = resample_to_image(crystal.crystal_mass * attached, viewport)
-    vapor = resample_to_image(crystal.vapor, viewport)
+    ice = resample_to_image(mass * attached, viewport)
+    vapor = resample_to_image(environment, viewport)
 
     ice_per_site = ice / np.maximum(coverage, 1e-9)
-    low, high = np.percentile(crystal.crystal_mass[crystal.attached], (2.0, 99.5))
+    low, high = np.percentile(mass[occupied], (2.0, 99.5))
     brightness = 0.25 + 0.75 * np.clip((ice_per_site - low) / max(high - low, 1e-9), 0.0, 1.0)
-    vapor_level = np.clip(vapor / max(float(crystal.vapor.max()), 1e-9), 0.0, 1.0)
+    vapor_level = np.clip(vapor / max(float(environment.max()), 1e-9), 0.0, 1.0)
 
     crystal_color = brightness[..., None] * np.array([225.0, 238.0, 255.0])
     vapor_color = 6.0 + vapor_level[..., None] * np.array([10.0, 22.0, 52.0])

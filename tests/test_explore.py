@@ -13,7 +13,8 @@ from naturans.explore import (
     published_candidates,
 )
 from naturans.published import PUBLISHED_PARAMETER_SETS
-from naturans.simulation import grow_crystal, load_crystal
+from naturans.results import load_result
+from naturans.simulation import grow_crystal
 
 
 def test_morphology_of_a_deterministic_crystal(small_config):
@@ -75,10 +76,10 @@ def test_gallery_index_is_enough_to_regrow_each_candidate(small_config, tmp_path
         }
         regrown_config = growth_config_from_dict(entry["config"])
         assert regrown_config == candidate
-        saved = load_crystal(tmp_path / "gallery" / "crystals" / f"{candidate.name}.npz")
+        saved = load_result(tmp_path / "gallery" / "crystals" / f"{candidate.name}.npz")
         regrown = grow_crystal(regrown_config)
-        assert np.array_equal(regrown.crystal_mass, saved.crystal_mass)
-        assert entry["morphology"]["steps"] == regrown.steps == saved.steps
+        assert np.array_equal(regrown.crystal_mass, saved.fields["crystal_mass"])
+        assert entry["morphology"]["steps"] == regrown.steps == saved.duration
 
 
 def test_gallery_reports_progress_through_its_callback_and_the_log(

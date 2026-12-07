@@ -14,7 +14,8 @@ from naturans.config import GrowthConfig
 from naturans.lattice import NEIGHBOR_OFFSETS, rotate_sixty_degrees
 from naturans.published import PUBLISHED_PARAMETER_SETS
 from naturans.render import render_quicklook
-from naturans.simulation import Crystal, grow_crystal, save_crystal
+from naturans.results import save_result
+from naturans.simulation import Crystal, crystal_result, grow_crystal
 from naturans.typography import FONT_DIR
 
 LABEL_FONT = FONT_DIR / "EBGaramond-wght.ttf"
@@ -149,8 +150,9 @@ def grow_gallery(
         )
         if progress is not None:
             progress(report)
-        save_crystal(crystal, crystals_dir / f"{config.name}.npz")
-        thumbnails.append(render_quicklook(crystal, thumbnail_size))
+        result = crystal_result(crystal)
+        save_result(result, crystals_dir / f"{config.name}.npz")
+        thumbnails.append(render_quicklook(result, thumbnail_size))
         labels.append(_candidate_label(config, morphology))
         index.append({"config": config.to_dict(), "morphology": asdict(morphology)})
 

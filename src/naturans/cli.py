@@ -18,7 +18,8 @@ from naturans.render import (
     save_render,
     save_render_settings,
 )
-from naturans.simulation import grow_crystal, load_crystal, save_crystal
+from naturans.results import load_result, save_result
+from naturans.simulation import crystal_result, grow_crystal
 
 logger = logging.getLogger(__name__)
 
@@ -29,7 +30,7 @@ def main() -> None:
 
     grow = commands.add_parser("grow", help="grow one crystal from a configuration file")
     grow.add_argument("config", type=Path)
-    grow.add_argument("--output", type=Path, help="crystal file (default output/runs/<name>.npz)")
+    grow.add_argument("--output", type=Path, help="result file (default output/runs/<name>.npz)")
     grow.set_defaults(run=_grow)
 
     explore = commands.add_parser("explore", help="grow a gallery of candidate crystals")
@@ -49,13 +50,13 @@ def main() -> None:
     explore.set_defaults(run=_explore)
 
     quicklook = commands.add_parser("quicklook", help="diagnostic picture of a grown crystal")
-    quicklook.add_argument("crystal", type=Path)
+    quicklook.add_argument("result", type=Path, help="result or crystal file")
     quicklook.add_argument("image", type=Path)
     quicklook.add_argument("--size", type=int, default=1200, help="image side in pixels")
     quicklook.set_defaults(run=_quicklook)
 
     render = commands.add_parser("render", help="render a grown crystal as a PNG image")
-    render.add_argument("crystal", type=Path)
+    render.add_argument("result", type=Path, help="result or crystal file")
     render.add_argument("image", type=Path)
     render.add_argument("--settings", type=Path, help="render settings file (default: defaults)")
     render.add_argument("--size", type=int, help="canvas side in pixels, overriding the settings")
@@ -83,7 +84,7 @@ def _grow(arguments: argparse.Namespace) -> None:
     config = load_growth_config(arguments.config)
     output = arguments.output or Path("output") / "runs" / f"{config.name}.npz"
     crystal = grow_crystal(config, progress=_log_progress)
-    save_crystal(crystal, output)
+    save_result(crystal_result(crystal), output)
     print(f"{output}: {crystal.steps} steps, tip radius {crystal.tip_radius} sites")
 
 
@@ -106,16 +107,16 @@ def _explore(arguments: argparse.Namespace) -> None:
 
 
 def _quicklook(arguments: argparse.Namespace) -> None:
-    crystal = load_crystal(arguments.crystal)
+    result = load_result(arguments.result)
     arguments.image.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(render_quicklook(crystal, arguments.size)).save(arguments.image)
+    Image.fromarray(render_quicklook(result, arguments.size)).save(arguments.image)
 
 
 def _render(arguments: argparse.Namespace) -> None:
     settings = load_render_settings(arguments.settings) if arguments.settings else RenderSettings()
     if arguments.size is not None:
         settings = replace(settings, scene=replace(settings.scene, canvas_size=arguments.size))
-    save_render(load_crystal(arguments.crystal), settings, arguments.image)
+    save_render(load_result(arguments.result), settings, arguments.image)
     print(arguments.image)
 
 

@@ -7,7 +7,7 @@ from PIL import Image
 
 from naturans.cli import main
 from naturans.render import RenderSettings, load_render_settings
-from naturans.simulation import load_crystal
+from naturans.results import load_result
 
 CONFIG = """
 name = "cli-test"
@@ -52,12 +52,13 @@ def test_grow_then_quicklook(tmp_path, monkeypatch, capsys, caplog):
     # progress goes to the log, and stdout names only the file written
     assert caplog.records and caplog.records[-1].getMessage().endswith("tip radius 40 sites")
     assert capsys.readouterr().out.splitlines() == [
-        f"{crystal_path}: {load_crystal(crystal_path).steps} steps, tip radius 40 sites"
+        f"{crystal_path}: {load_result(crystal_path).duration} steps, tip radius 40 sites"
     ]
-    crystal = load_crystal(crystal_path)
-    assert crystal.config.name == "cli-test"
-    assert crystal.config.changes[0].kinetics.beta == 2.2
-    assert crystal.tip_radius == 40
+    result = load_result(crystal_path)
+    assert result.parameters["name"] == "cli-test"
+    assert result.parameters["changes"][0]["beta"] == 2.2
+    assert result.extent == 40
+    assert result.provenance["operation"] == "grow"
 
     quicklook_path = tmp_path / "look" / "cli.png"
     _run(monkeypatch, "quicklook", crystal_path, quicklook_path, "--size", 120)
@@ -105,4 +106,4 @@ def test_provenance_of_a_rendered_image(tmp_path, monkeypatch, capsys):
     _run(monkeypatch, "provenance", image_path)
     record = json.loads(capsys.readouterr().out)
     assert record["operation"] == "render"
-    assert record["input_provenance"]["crystal"]["operation"] == "grow"
+    assert record["input_provenance"]["result"]["operation"] == "grow"

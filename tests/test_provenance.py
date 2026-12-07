@@ -13,10 +13,11 @@ from naturans.render import (
     render_settings_to_dict,
     save_render,
 )
+from naturans.results import result_hash
 from naturans.simulation import (
     MODEL_ID,
     MODEL_VERSION,
-    crystal_hash,
+    crystal_result,
     grow_crystal,
     load_crystal,
     save_crystal,
@@ -77,23 +78,25 @@ def test_provenance_survives_saving_and_older_files_load_without_it(crystal, tmp
     save_crystal(crystal, path)
     loaded = load_crystal(path)
     assert loaded.provenance == crystal.provenance
-    assert crystal_hash(loaded) == crystal_hash(crystal)
+    assert result_hash(crystal_result(loaded)) == result_hash(crystal_result(crystal))
 
     # the reference crystals were saved before records existed
     older = load_crystal(REFERENCE_DIR / "fig02-stellar-dendrite.npz")
     assert older.provenance is None
 
 
-def test_crystal_hash_identifies_the_grown_crystal(crystal):
-    assert crystal_hash(grow_crystal(crystal.config)) == crystal_hash(crystal)
-    other = grow_crystal(replace(crystal.config, seed=5))
-    assert crystal_hash(other) != crystal_hash(crystal)
+def test_result_hash_identifies_the_grown_crystal(crystal):
+    result = crystal_result(crystal)
+    assert result_hash(crystal_result(grow_crystal(crystal.config))) == result_hash(result)
+    other = crystal_result(grow_crystal(replace(crystal.config, seed=5)))
+    assert result_hash(other) != result_hash(result)
 
 
 def test_render_embeds_its_recipe_and_provenance(crystal, tmp_path):
     settings = RenderSettings(scene=Scene(canvas_size=96), dither_seed=2)
     path = tmp_path / "crystal.png"
-    save_render(crystal, settings, path)
+    result = crystal_result(crystal)
+    save_render(result, settings, path)
 
     config, embedded_settings = read_png_recipe(path)
     assert config == crystal.config
@@ -103,17 +106,17 @@ def test_render_embeds_its_recipe_and_provenance(crystal, tmp_path):
     assert set(record) == RECORD_KEYS | {"input_provenance"}
     assert record["operation"] == "render"
     assert record["parameters_hash"] == content_hash(render_settings_to_dict(settings))
-    assert record["inputs"] == {"crystal": crystal_hash(crystal)}
-    assert record["input_provenance"] == {"crystal": crystal.provenance}
+    assert record["inputs"] == {"result": result_hash(result)}
+    assert record["input_provenance"] == {"result": crystal.provenance}
 
 
 def test_embedded_recipe_remakes_the_same_file(crystal, tmp_path):
     first = tmp_path / "first.png"
-    save_render(crystal, RenderSettings(scene=Scene(canvas_size=96)), first)
+    save_render(crystal_result(crystal), RenderSettings(scene=Scene(canvas_size=96)), first)
 
     config, settings = read_png_recipe(first)
     second = tmp_path / "second.png"
-    save_render(grow_crystal(config), settings, second)
+    save_render(crystal_result(grow_crystal(config)), settings, second)
     assert second.read_bytes() == first.read_bytes()
 
 

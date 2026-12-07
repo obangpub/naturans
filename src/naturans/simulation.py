@@ -17,7 +17,8 @@ from numba import njit, prange
 
 from naturans.config import GrowthConfig, growth_config_from_dict
 from naturans.lattice import array_size, hex_distance, hexagon_mask, row_span
-from naturans.provenance import arrays_hash, content_hash, provenance_record
+from naturans.provenance import provenance_record
+from naturans.results import FieldInfo, FieldResult, HexagonalLattice
 
 # changes whenever the same configuration would grow a different crystal
 MODEL_ID = "snowcrystal.gravner-griffeath"
@@ -151,22 +152,38 @@ def grow_crystal(
     )
 
 
-def crystal_hash(crystal: Crystal) -> str:
-    """Content hash of a crystal: its configuration, step count, and fields."""
-    fields = {
-        "attached": crystal.attached,
-        "crystal_mass": crystal.crystal_mass,
-        "attach_step": crystal.attach_step,
-        "vapor": crystal.vapor,
-        "boundary_mass": crystal.boundary_mass,
-    }
-    return content_hash(
-        {
-            "config": crystal.config.to_dict(),
-            "steps": crystal.steps,
-            "tip_radius": crystal.tip_radius,
-            "fields": arrays_hash(fields),
-        }
+# what each field of a crystal holds, and the roles the snow crystal model binds
+_FIELD_INFO = {
+    "attached": FieldInfo("occupancy", "", "sites that belong to the crystal"),
+    "crystal_mass": FieldInfo(
+        "scalar", "mass per site (the seed holds 1)", "ice per site, higher along ridges and rims"
+    ),
+    "attach_step": FieldInfo("time", "steps", "step when each site attached, -1 outside"),
+    "vapor": FieldInfo("scalar", "mass per site (the seed holds 1)", "vapor at the end of growth"),
+    "boundary_mass": FieldInfo(
+        "scalar", "mass per site (the seed holds 1)", "quasi-liquid at the end of growth"
+    ),
+}
+_ROLES = {
+    "occupancy": "attached",
+    "height": "crystal_mass",
+    "growth_time": "attach_step",
+    "environment": "vapor",
+}
+
+
+def crystal_result(crystal: Crystal) -> FieldResult:
+    """The crystal as a FieldResult, with the snow crystal model's role bindings."""
+    return FieldResult(
+        lattice=HexagonalLattice(crystal.config.domain_radius),
+        fields={name: getattr(crystal, name) for name in _FIELD_INFO},
+        info=_FIELD_INFO,
+        roles=_ROLES,
+        extent=float(crystal.tip_radius),
+        duration=crystal.steps,
+        model={"id": MODEL_ID, "version": MODEL_VERSION},
+        parameters=crystal.config.to_dict(),
+        provenance=crystal.provenance,
     )
 
 
