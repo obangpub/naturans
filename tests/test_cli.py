@@ -141,3 +141,27 @@ def test_cache_is_shown_and_cleared(monkeypatch, capsys):
     assert ": 1 results," in capsys.readouterr().out
     _run(monkeypatch, "cache", "--clear")
     assert capsys.readouterr().out.strip() == "deleted 1 cached results"
+
+
+def test_looks_are_listed_written_and_used_by_name(tmp_path, monkeypatch, capsys):
+    from naturans.look import get_look
+
+    _run(monkeypatch, "looks")
+    listing = capsys.readouterr().out.splitlines()
+    assert [line.split()[0] for line in listing] == [
+        "dark-field-ice",
+        "frosted-glass",
+        "ink-line",
+        "paper-cut",
+    ]
+    settings_path = tmp_path / "ink.toml"
+    _run(monkeypatch, "settings", settings_path, "--look", "ink-line")
+    assert load_render_settings(settings_path) == get_look("ink-line")
+
+    crystal_path = tmp_path / "lace.npz"
+    _run(monkeypatch, "grow", "lace", "--stop-radius", 30, "--output", crystal_path)
+    image_path = tmp_path / "lace.png"
+    _run(monkeypatch, "render", crystal_path, image_path, "--look", "paper-cut", "--size", 64)
+    from naturans.render import read_image_recipe
+
+    assert read_image_recipe(image_path).render.layers == get_look("paper-cut").layers

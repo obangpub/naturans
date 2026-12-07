@@ -11,7 +11,7 @@ import json
 import math
 import tomllib
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import tifffile
@@ -27,11 +27,15 @@ from naturans.look import (
     Background,
     ColorBy,
     ContoursLayer,
+    FrostedLayer,
     GlowLayer,
     GrowthTimeScale,
+    IsochronesLayer,
     MaterialLayer,
+    OutlineLayer,
     Post,
     RenderSettings,
+    SilhouetteLayer,
     render_settings_to_dict,
 )
 from naturans.provenance import provenance_record
@@ -57,52 +61,88 @@ def viewport_for(result: FieldResult, settings: RenderSettings) -> Viewport:
     )
 
 
+class _Covering(NamedTuple):
+    """A layer that covers the structure: its light, opacity, outline, and optional shadow."""
+
+    rgb: np.ndarray
+    opacity: np.ndarray
+    outline: np.ndarray
+    shadow: np.ndarray | None
+
+
+_COVERING_LAYERS = (MaterialLayer, FrostedLayer, SilhouetteLayer)
+
+
 def render_image(result: FieldResult, settings: RenderSettings) -> np.ndarray:
     """Render the result as a linear-light float32 image of settings.size pixels.
 
-    The image is RGB, or premultiplied RGBA when the background is transparent. Material and
-    contour layers build up the alpha as they cover the canvas, and the alpha is then raised
-    to at least the brightest channel, so that light added by glow, bloom, and scattering
-    stays visible over whatever the image is placed on.
+    The image is RGB, or premultiplied RGBA when the background is transparent. Covering and
+    line layers build up the alpha as they cover the canvas, and the alpha is then raised to
+    at least the brightest channel, so that light added by glow, bloom, and scattering stays
+    visible over whatever the image is placed on.
     """
+    size = settings.size
     viewport = viewport_for(result, settings)
-    image = _background(settings.size, settings.view.center, settings.background)
+    image = _background(size, settings.view.center, settings.background)
     transparent = settings.background.kind == "transparent"
-    alpha = np.zeros((settings.size, settings.size), dtype=np.float32) if transparent else None
-    # materials are shaded first, because environment layers listed before a material are
+    alpha = np.zeros((size, size), dtype=np.float32) if transparent else None
+    # covering layers are shaded first, because environment layers listed before one are
     # hidden where it covers the structure
-    materials = {
-        index: _material(result, viewport, layer)
+    coverings = {
+        index: _covering(result, viewport, layer, size)
         for index, layer in enumerate(settings.layers)
-        if isinstance(layer, MaterialLayer)
+        if isinstance(layer, _COVERING_LAYERS)
     }
     environment = _EnvironmentCache(result, viewport)
     for index, layer in enumerate(settings.layers):
-        if isinstance(layer, MaterialLayer):
-            rgb, opacity, _ = materials.pop(index)
-            image *= (1.0 - opacity)[..., None]
-            image += rgb
-            if alpha is not None:
-                alpha = alpha * (1.0 - opacity) + opacity
+        if index in coverings:
+            covering = coverings.pop(index)
+            if covering.shadow is not None:
+                image *= (1.0 - covering.shadow)[..., None]
+                alpha = _over(alpha, covering.shadow)
+            image *= (1.0 - covering.opacity)[..., None]
+            image += covering.rgb
+            alpha = _over(alpha, covering.opacity)
             continue
-        visibility = np.ones((settings.size, settings.size), dtype=np.float32)
-        for later, (_, _, outline) in materials.items():
-            if later > index:
-                visibility = visibility * (1.0 - outline)
-        if isinstance(layer, GlowLayer):
-            _add_glow(image, environment, layer, visibility)
-        elif isinstance(layer, ContoursLayer):
+        if isinstance(layer, OutlineLayer):
+            line = _outline_line(result, viewport, layer, size)
+        elif isinstance(layer, IsochronesLayer):
+            line = _isochrone_lines(result, viewport, layer, size)
+        else:
+            visibility = np.ones((size, size), dtype=np.float32)
+            for later, covering in coverings.items():
+                if later > index:
+                    visibility = visibility * (1.0 - covering.outline)
+            if isinstance(layer, GlowLayer):
+                _add_glow(image, environment, layer, visibility)
+                continue
             line = _add_contours(image, environment, layer, visibility)
-            if alpha is not None:
-                alpha = alpha * (1.0 - line) + line
+            alpha = _over(alpha, line)
+            continue
+        image *= (1.0 - line)[..., None]
+        image += linear_rgb(layer.color) * line[..., None]
+        alpha = _over(alpha, line)
     del environment
-    _add_bloom(image, settings.size, settings.post)
+    _add_bloom(image, size, settings.post)
     image *= settings.post.exposure
-    rgb = _soft_clip(image)
+    rgb = _soft_clip(image, settings.post.highlight_knee)
     if alpha is None:
         return rgb
     alpha = np.clip(np.maximum(alpha, rgb.max(axis=2)), 0.0, 1.0)
     return np.concatenate([rgb, alpha[..., None]], axis=2).astype(np.float32)
+
+
+def _over(alpha: np.ndarray | None, coverage: np.ndarray) -> np.ndarray | None:
+    """Alpha after compositing something of this coverage over it (None for opaque images)."""
+    return None if alpha is None else alpha * (1.0 - coverage) + coverage
+
+
+def _covering(result: FieldResult, viewport: Viewport, layer: Any, size: int) -> _Covering:
+    if isinstance(layer, MaterialLayer):
+        return _Covering(*_material(result, viewport, layer), None)
+    if isinstance(layer, FrostedLayer):
+        return _frosted(result, viewport, layer)
+    return _silhouette(result, viewport, layer, size)
 
 
 IMAGE_SUFFIXES = (".png", ".tif", ".tiff")
@@ -245,7 +285,7 @@ def _material(
     )
     clarity = 1.0 - layer.interior_clarity * interior
     del interior
-    tint = _growth_time_tint(result, viewport, layer.color_by, coverage, sigma)
+    tint = _tint(result, viewport, layer.color_by, coverage, sigma)
     saturation = layer.color_by.saturation
     del coverage
 
@@ -314,33 +354,144 @@ def growth_time(result: FieldResult, scale: GrowthTimeScale = "fraction_grown") 
     return np.where(occupied, grown_by_step, -1.0)
 
 
-def _growth_time_tint(
+def _tint(
     result: FieldResult, viewport: Viewport, color_by: ColorBy, coverage: np.ndarray, sigma: float
 ) -> np.ndarray:
-    """Hue at each pixel from its growth time, scaled to unit luminance.
+    """Hue at each pixel from growth time or height, scaled to unit luminance.
 
-    All ones (no tint) when color_by.colors is empty.
+    All ones (no tint) when color_by has no colors. Height is taken relative to its 99th
+    percentile over the structure.
     """
-    if not color_by.colors:
+    colors = color_by.resolved_colors()
+    if not colors:
         return np.ones((*coverage.shape, 3), dtype=np.float32)
-    attached = result.role("occupancy").astype(np.float64)
-    weighted_time = ndimage.gaussian_filter(
-        resample_to_image(
-            np.clip(growth_time(result, color_by.scale), 0.0, 1.0) * attached, viewport
-        ),
-        sigma,
-    )
-    time = np.clip(weighted_time / np.maximum(coverage, 1e-6), 0.0, 1.0)
-    del weighted_time
-    stops = np.stack([linear_rgb(color) for color in color_by.colors])
+    occupied = result.role("occupancy")
+    attached = occupied.astype(np.float64)
+    if color_by.role == "growth_time":
+        values = np.clip(growth_time(result, color_by.scale), 0.0, 1.0)
+    else:
+        mass = result.role("height")
+        values = np.clip(mass / float(np.percentile(mass[occupied], 99.0)), 0.0, 1.0)
+    weighted = ndimage.gaussian_filter(resample_to_image(values * attached, viewport), sigma)
+    value = np.clip(weighted / np.maximum(coverage, 1e-6), 0.0, 1.0)
+    del weighted
+    stops = np.stack([linear_rgb(color) for color in colors])
     luminance_weights = np.array([0.2126, 0.7152, 0.0722], dtype=np.float32)
     stops /= (stops @ luminance_weights)[:, None]
     if len(stops) == 1:
         return np.broadcast_to(stops[0], (*coverage.shape, 3)).astype(np.float32)
-    position = time * (len(stops) - 1)
+    position = value * (len(stops) - 1)
     lower = np.minimum(np.floor(position).astype(np.int64), len(stops) - 2)
     fraction = (position - lower)[..., None].astype(np.float32)
     return (stops[lower] * (1.0 - fraction) + stops[lower + 1] * fraction).astype(np.float32)
+
+
+def _structure(
+    result: FieldResult, viewport: Viewport, surface_smoothing: float, edge_softness: float
+) -> tuple[np.ndarray, np.ndarray, float]:
+    """Smoothed coverage of the structure on the canvas, its antialiased outline, and sigma."""
+    pixels_per_site = viewport.pixels_per_site
+    sigma = surface_smoothing * pixels_per_site
+    attached = result.role("occupancy").astype(np.float64)
+    coverage = ndimage.gaussian_filter(resample_to_image(attached, viewport), sigma)
+    half_edge = min(0.5 * edge_softness / (1.5 * pixels_per_site), 0.5)
+    outline = smoothstep(0.5 - half_edge, 0.5 + half_edge, coverage)
+    return coverage, outline, sigma
+
+
+def _frosted(result: FieldResult, viewport: Viewport, layer: FrostedLayer) -> _Covering:
+    """Milky ice: diffusely lit, whiter and more opaque where it is thicker."""
+    coverage, outline, sigma = _structure(
+        result, viewport, layer.surface_smoothing, layer.edge_softness
+    )
+    occupied, mass = result.role("occupancy"), result.role("height")
+    reference_mass = float(np.percentile(mass[occupied], 99.0))
+    height = ndimage.gaussian_filter(
+        resample_to_image(mass * occupied.astype(np.float64) / reference_mass, viewport), sigma
+    )
+    thickness = np.clip(height / np.maximum(coverage, 0.35), 0.0, 1.0)
+    tint = _tint(result, viewport, layer.color_by, coverage, sigma)
+    del coverage
+
+    slope_gain = layer.relief * viewport.pixels_per_site
+    slope_y, slope_x = np.gradient(height)
+    del height
+    light = _unit(layer.light_direction)
+    facing = (-slope_x * slope_gain * light[0] - slope_y * slope_gain * light[1] + light[2]) / (
+        np.sqrt((slope_x * slope_gain) ** 2 + (slope_y * slope_gain) ** 2 + 1.0)
+    )
+    # a flat surface faces the light by light[2], and keeps its color
+    shade = 1.0 - layer.shading + layer.shading * np.clip(facing, 0.0, None) / light[2]
+    del slope_x, slope_y, facing
+
+    mix = thickness[..., None]
+    color = linear_rgb(layer.thin_color) * (1.0 - mix) + linear_rgb(layer.thick_color) * mix
+    saturation = layer.color_by.saturation
+    color *= 1.0 - saturation + saturation * tint
+    color *= shade[..., None]
+    thin_opacity, thick_opacity = layer.opacity
+    opacity = outline * (thin_opacity + (thick_opacity - thin_opacity) * thickness)
+    rgb = color * opacity[..., None]
+    return _Covering(
+        rgb.astype(np.float32), opacity.astype(np.float32), outline.astype(np.float32), None
+    )
+
+
+def _silhouette(
+    result: FieldResult, viewport: Viewport, layer: SilhouetteLayer, size: int
+) -> _Covering:
+    """A flat cut-out of one color, with a blurred, offset shadow behind it."""
+    coverage, outline, sigma = _structure(
+        result, viewport, layer.surface_smoothing, layer.edge_softness
+    )
+    saturation = layer.color_by.saturation
+    tint = _tint(result, viewport, layer.color_by, coverage, sigma)
+    color = linear_rgb(layer.color) * (1.0 - saturation + saturation * tint)
+    rgb = color * outline[..., None]
+    shadow = None
+    if layer.shadow_strength > 0.0:
+        offset_x, offset_y = layer.shadow_offset
+        shifted = ndimage.shift(outline, (offset_y * size, offset_x * size), order=1, cval=0.0)
+        if layer.shadow_blur > 0.0:
+            shifted = ndimage.gaussian_filter(shifted, layer.shadow_blur * size)
+        shadow = (layer.shadow_strength * shifted).astype(np.float32)
+    return _Covering(
+        rgb.astype(np.float32), outline.astype(np.float32), outline.astype(np.float32), shadow
+    )
+
+
+def _line_coverage(level: np.ndarray, width_pixels: float) -> np.ndarray:
+    """Antialiased coverage of the lines where level is a whole number."""
+    gradient = np.hypot(*np.gradient(level))
+    pixels_from_line = np.abs(level - np.round(level)) / np.maximum(gradient, 1e-6)
+    return np.clip(0.5 * width_pixels + 0.5 - pixels_from_line, 0.0, 1.0)
+
+
+def _outline_line(
+    result: FieldResult, viewport: Viewport, layer: OutlineLayer, size: int
+) -> np.ndarray:
+    """A line where the smoothed coverage of the structure crosses one half."""
+    coverage, _, _ = _structure(result, viewport, layer.surface_smoothing, 1.0)
+    # coverage + 0.5 is a whole number (1) exactly on the edge, and between 0.5 and 1.5 around it
+    line = _line_coverage(np.clip(coverage, 0.0, 1.0) + 0.5, layer.width * size)
+    line *= np.abs(coverage - 0.5) < 0.5
+    return (line * layer.opacity).astype(np.float32)
+
+
+def _isochrone_lines(
+    result: FieldResult, viewport: Viewport, layer: IsochronesLayer, size: int
+) -> np.ndarray:
+    """Lines where the structure stood at count - 1 evenly spaced moments of its growth."""
+    coverage, outline, sigma = _structure(result, viewport, layer.surface_smoothing, 1.4)
+    attached = result.role("occupancy").astype(np.float64)
+    time = np.clip(growth_time(result, layer.scale), 0.0, 1.0)
+    weighted = ndimage.gaussian_filter(resample_to_image(time * attached, viewport), sigma)
+    level = np.clip(weighted / np.maximum(coverage, 1e-6), 0.0, 1.0) * layer.count
+    del weighted, coverage
+    nearest = np.round(level)
+    inner = (nearest >= 1) & (nearest <= layer.count - 1)
+    line = _line_coverage(level, layer.width * size) * inner * outline * layer.opacity
+    return line.astype(np.float32)
 
 
 class _EnvironmentCache:
@@ -443,7 +594,12 @@ def _reduced_blur(plane: np.ndarray, sigma: float, factor: int) -> np.ndarray:
 
 
 def _soft_clip(image: np.ndarray, knee: float = 0.8) -> np.ndarray:
-    """Compress values above ``knee`` smoothly toward 1 instead of clipping them."""
+    """Compress values above ``knee`` smoothly toward 1 instead of clipping them.
+
+    A knee of 1 clips at 1 instead.
+    """
+    if knee >= 1.0:
+        return np.clip(image, 0.0, 1.0).astype(np.float32)
     excess = np.clip(image - knee, 0.0, None)
     shoulder = knee + (1.0 - knee) * (1.0 - np.exp(-excess / (1.0 - knee)))
     return np.where(image > knee, shoulder, image).astype(np.float32)

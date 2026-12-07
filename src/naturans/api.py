@@ -16,7 +16,7 @@ from PIL import Image
 from naturans.cache import grow_result
 from naturans.config import GrowthConfig
 from naturans.explore import perturbed_candidates
-from naturans.look import RenderSettings, load_render_settings
+from naturans.look import RenderSettings, get_look, load_render_settings
 from naturans.presets import DOMAIN_RATIO, Preset, get_preset
 from naturans.raster import encode_srgb8
 from naturans.recipe import (
@@ -53,7 +53,8 @@ class Specimen:
         return self.recipe.name
 
     def render(self, look: LookSource = None, size: int | None = None) -> "Rendering":
-        """Render with a look: the recipe's own by default, or settings, or a settings file.
+        """Render with a look: the recipe's own by default, or a look name, a settings file,
+        or settings.
 
         size, if given, replaces the look's canvas size.
         """
@@ -192,8 +193,11 @@ def with_changes(
 
 
 def _look(look: LookSource, default: RenderSettings) -> RenderSettings:
+    """Settings from a look name, a settings file, or settings; the default if None."""
     if look is None:
         return default
     if isinstance(look, RenderSettings):
         return look
+    if isinstance(look, str) and Path(look).suffix not in _RECIPE_SUFFIXES:
+        return get_look(look)
     return load_render_settings(Path(look))

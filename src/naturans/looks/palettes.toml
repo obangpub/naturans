@@ -1,0 +1,9 @@
+# Named palettes for color_by, from the first value to the last. The renderer scales each
+# color to the same luminance, so a palette sets hue and saturation, not brightness.
+
+gold-to-ice = ["#f2bd62", "#f0cf96", "#e9e4da", "#cddcf0", "#a3c6f5"]
+ice = ["#ffffff", "#e3f0ff", "#bcd8f7", "#8fb8e8"]
+ember = ["#ffd27a", "#ff9a4a", "#e8573a", "#b8344a"]
+aurora = ["#9ef0c0", "#5fd3c8", "#6aa8f0", "#a98ef0"]
+rose-gold = ["#f7c6a3", "#e8a598", "#c98aa6", "#9c7bb5"]
+sepia = ["#f3e2c3", "#d9b98c", "#b48c5e"]

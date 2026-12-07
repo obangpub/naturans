@@ -11,7 +11,7 @@ from PIL import Image
 from naturans.api import as_recipe, with_changes
 from naturans.cache import cache_info, clear_cache, grow_result
 from naturans.explore import grow_gallery, perturbed_candidates, preset_candidates
-from naturans.look import RenderSettings, load_render_settings, save_render_settings
+from naturans.look import get_look, load_render_settings, looks, save_render_settings
 from naturans.presets import get_preset, presets
 from naturans.recipe import growth_config, load_recipe, load_recipe_list, save_recipe
 from naturans.render import read_image_provenance, render_quicklook, save_render
@@ -55,7 +55,9 @@ def main() -> None:
     render = commands.add_parser("render", help="render a grown crystal as a PNG image")
     render.add_argument("result", type=Path, help="result or crystal file")
     render.add_argument("image", type=Path)
-    render.add_argument("--settings", type=Path, help="render settings file (default: defaults)")
+    look = render.add_mutually_exclusive_group()
+    look.add_argument("--settings", type=Path, help="render settings file")
+    look.add_argument("--look", help="a named look, as listed by the looks command")
     render.add_argument("--size", type=int, help="canvas side in pixels, overriding the settings")
     render.set_defaults(run=_render)
 
@@ -63,7 +65,11 @@ def main() -> None:
         "settings", help="write the default render settings, every entry, to a file"
     )
     settings.add_argument("output", type=Path)
+    settings.add_argument("--look", help="start from this named look instead of the default")
     settings.set_defaults(run=_write_settings)
+
+    list_looks = commands.add_parser("looks", help="list the named looks")
+    list_looks.set_defaults(run=_list_looks)
 
     list_presets = commands.add_parser("presets", help="list the presets")
     list_presets.set_defaults(run=_list_presets)
@@ -122,7 +128,10 @@ def _quicklook(arguments: argparse.Namespace) -> None:
 
 
 def _render(arguments: argparse.Namespace) -> None:
-    settings = load_render_settings(arguments.settings) if arguments.settings else RenderSettings()
+    if arguments.settings:
+        settings = load_render_settings(arguments.settings)
+    else:
+        settings = get_look(arguments.look or "dark-field-ice")
     if arguments.size is not None:
         settings = replace(settings, size=arguments.size)
     save_render(load_result(arguments.result), settings, arguments.image)
@@ -130,7 +139,7 @@ def _render(arguments: argparse.Namespace) -> None:
 
 
 def _write_settings(arguments: argparse.Namespace) -> None:
-    save_render_settings(RenderSettings(), arguments.output)
+    save_render_settings(get_look(arguments.look or "dark-field-ice"), arguments.output)
     print(arguments.output)
 
 
@@ -155,6 +164,12 @@ def _cache(arguments: argparse.Namespace) -> None:
         return
     info = cache_info()
     print(f"{info.directory}: {info.entries} results, {info.size_bytes / 1e6:.1f} MB")
+
+
+def _list_looks(arguments: argparse.Namespace) -> None:
+    for name, settings in looks().items():
+        kinds = ", ".join(layer.kind for layer in settings.layers)
+        print(f"{name:16}  layers: {kinds}")
 
 
 if __name__ == "__main__":

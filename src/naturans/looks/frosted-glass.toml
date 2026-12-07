@@ -1,0 +1,56 @@
+size = 2048
+
+[background]
+kind = "radial"
+inner = "#6f8aa6"
+outer = "#2f3f52"
+falloff = 0.75
+
+[view]
+diameter = 0.62
+center = [
+    0.5,
+    0.5,
+]
+rotation = 0.5235987755982988
+
+[[layers]]
+kind = "glow"
+source = "environment"
+color = "#cfe0f0"
+strength = 0.025
+power = 1.6
+
+[[layers]]
+kind = "frosted"
+surface_smoothing = 1.0
+edge_softness = 1.4
+relief = 1.0
+thin_color = "#d9e6f2"
+thick_color = "#ffffff"
+opacity = [
+    0.45,
+    0.95,
+]
+light_direction = [
+    -0.5,
+    -0.6,
+    0.62,
+]
+shading = 0.5
+
+[layers.color_by]
+role = "growth_time"
+scale = "fraction_grown"
+colors = "ice"
+saturation = 0.6
+
+[post]
+bloom_radius = 0.004
+bloom_strength = 0.04
+exposure = 1.0
+highlight_knee = 0.85
+
+[output]
+bit_depth = 8
+dither_seed = 0

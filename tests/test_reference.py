@@ -13,6 +13,7 @@ After a deliberate change, rewrite the references with
 and look at the new images before committing them.
 """
 
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -20,7 +21,7 @@ import pytest
 from PIL import Image
 
 from naturans.config import GrowthConfig
-from naturans.look import RenderSettings
+from naturans.look import get_look
 from naturans.presets import get_preset, preset_config
 from naturans.raster import encode_srgb8
 from naturans.render import render_image
@@ -37,15 +38,19 @@ FIXTURES = ("fig02-stellar-dendrite", "fig02-sectored-plate", "fig16-noisy-dendr
 # one fixture is also rendered at a size where the bloom is computed on a reduced image; its
 # reference was made with the bloom computed at full size
 LARGE_FIXTURE, LARGE_SIZE = "fig02-stellar-dendrite", 1024
+# each named look other than the default is also rendered on one fixture
+LOOK_FIXTURE, LOOKS = "fig02-stellar-dendrite", ("frosted-glass", "ink-line", "paper-cut")
 
 
 def fixture_config(label: str) -> GrowthConfig:
     return preset_config(get_preset(label), stop_radius=60, max_steps=20000, seed=1)
 
 
-def render_reference_image(crystal: Crystal, size: int = RENDER_SIZE) -> np.ndarray:
-    """The default look at the given size, exported as 8-bit sRGB."""
-    linear = render_image(crystal_result(crystal), RenderSettings(size=size))
+def render_reference_image(
+    crystal: Crystal, size: int = RENDER_SIZE, look: str = "dark-field-ice"
+) -> np.ndarray:
+    """A named look (the default one unless given) at the given size, as 8-bit sRGB."""
+    linear = render_image(crystal_result(crystal), replace(get_look(look), size=size))
     return np.asarray(encode_srgb8(linear, DITHER_SEED))
 
 
@@ -71,13 +76,18 @@ def test_fixture_grows_into_its_reference_crystal(label, regenerate):
 
 
 @pytest.mark.parametrize(
-    ("label", "size"),
-    [(label, RENDER_SIZE) for label in FIXTURES] + [(LARGE_FIXTURE, LARGE_SIZE)],
+    ("label", "size", "look"),
+    [(label, RENDER_SIZE, "dark-field-ice") for label in FIXTURES]
+    + [(LARGE_FIXTURE, LARGE_SIZE, "dark-field-ice")]
+    + [(LOOK_FIXTURE, RENDER_SIZE, look) for look in LOOKS],
 )
-def test_render_of_reference_crystal_matches_its_reference_image(label, size, regenerate, tmp_path):
-    name = label if size == RENDER_SIZE else f"{label}-{size}"
+def test_render_of_reference_crystal_matches_its_reference_image(
+    label, size, look, regenerate, tmp_path
+):
+    name = label + ("" if size == RENDER_SIZE else f"-{size}")
+    name += "" if look == "dark-field-ice" else f"-{look}"
     path = REFERENCE_DIR / f"{name}.png"
-    rendered = render_reference_image(load_crystal(REFERENCE_DIR / f"{label}.npz"), size)
+    rendered = render_reference_image(load_crystal(REFERENCE_DIR / f"{label}.npz"), size, look)
     if regenerate:
         Image.fromarray(rendered).save(path)
     reference = np.asarray(Image.open(path).convert("RGB"))

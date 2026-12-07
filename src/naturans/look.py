@@ -13,6 +13,8 @@ defaults in the code.
 import json
 import math
 import tomllib
+from functools import cache
+from importlib import resources
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -26,6 +28,16 @@ GrowthTimeScale = Literal["fraction_grown", "steps"]
 BRANCH_UP = math.pi / 6.0
 
 _SETTINGS = ConfigDict(extra="forbid")
+
+
+@cache
+def palettes() -> dict[str, tuple[str, ...]]:
+    """The named palettes shipped with naturans, from looks/palettes.toml."""
+    text = resources.files("naturans").joinpath("looks", "palettes.toml").read_text("utf-8")
+    return {name: tuple(colors) for name, colors in tomllib.loads(text).items()}
+
+
+PaletteName = Annotated[str, Field(pattern=r"^[a-z][a-z0-9-]*$", description="palette name")]
 
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$", description="sRGB hex color")]
 Fraction = Annotated[float, Field(ge=0.0, le=1.0)]
@@ -131,24 +143,36 @@ class ContoursLayer:
 
 @dataclass(frozen=True, config=_SETTINGS)
 class ColorBy:
-    """Tint of a material by growth time."""
+    """Tint of a layer by growth time or by height."""
 
-    role: Annotated[Literal["growth_time"], Field(description="role that sets the hue")] = (
-        "growth_time"
-    )
+    role: Annotated[
+        Literal["growth_time", "height"], Field(description="role that sets the hue")
+    ] = "growth_time"
     scale: Annotated[
-        GrowthTimeScale, Field(description='"fraction_grown" or "steps" (see render.growth_time)')
+        GrowthTimeScale,
+        Field(description='for growth_time, "fraction_grown" or "steps" (see render.growth_time)'),
     ] = "fraction_grown"
     colors: Annotated[
-        tuple[HexColor, ...],
+        tuple[HexColor, ...] | PaletteName,
         Field(
-            description="hues from the first growth to the last, evenly spaced in growth time "
-            "(empty turns the tint off)"
+            description="a palette name, or hues from the lowest value to the highest, evenly "
+            "spaced (empty turns the tint off)"
         ),
     ] = ("#f2bd62", "#f0cf96", "#e9e4da", "#cddcf0", "#a3c6f5")
     saturation: Annotated[
-        Fraction, Field(description="how far the hue replaces the neutral key light color")
+        Fraction, Field(description="how far the hue replaces the neutral color")
     ] = 0.85
+
+    @field_validator("colors")
+    @classmethod
+    def _known_palette(cls, colors):
+        if isinstance(colors, str) and colors not in palettes():
+            raise ValueError(f"unknown palette {colors!r}; known: {', '.join(palettes())}")
+        return colors
+
+    def resolved_colors(self) -> tuple[str, ...]:
+        """The hex colors, with a palette name replaced by its colors."""
+        return palettes()[self.colors] if isinstance(self.colors, str) else self.colors
 
 
 @dataclass(frozen=True, config=_SETTINGS)
@@ -211,7 +235,7 @@ class MaterialLayer:
         float, Field(ge=0.0, description="strength of the warm light from the other side")
     ] = 0.3
 
-    color_by: Annotated[ColorBy, Field(description="tint by growth time")] = Field(
+    color_by: Annotated[ColorBy, Field(description="tint by growth time or height")] = Field(
         default_factory=ColorBy
     )
 
@@ -221,7 +245,110 @@ class MaterialLayer:
         return _check_direction(direction)
 
 
-Layer = Annotated[GlowLayer | ContoursLayer | MaterialLayer, Field(discriminator="kind")]
+@dataclass(frozen=True, config=_SETTINGS)
+class FrostedLayer:
+    """The structure as milky, frosted ice: diffusely lit, more opaque where it is thicker."""
+
+    kind: Annotated[Literal["frosted"], Field(description="layer type")] = "frosted"
+    surface_smoothing: Annotated[
+        float, Field(ge=0.0, description="Gaussian sigma applied to the fields, in sites")
+    ] = 1.0
+    edge_softness: Annotated[
+        float, Field(gt=0.0, description="width of the antialiased outline, in pixels")
+    ] = 1.4
+    relief: Annotated[
+        float, Field(ge=0.0, description="gain from thickness gradient to surface slope")
+    ] = 1.0
+    thin_color: Annotated[HexColor, Field(description="color of thin ice")] = "#d9e6f2"
+    thick_color: Annotated[HexColor, Field(description="color of thick ice")] = "#ffffff"
+    opacity: Annotated[
+        tuple[Fraction, Fraction], Field(description="opacity of thin and of thick ice")
+    ] = (0.45, 0.95)
+    light_direction: Direction = (-0.5, -0.6, 0.62)
+    shading: Annotated[
+        Fraction, Field(description="how much the light direction darkens or brightens slopes")
+    ] = 0.5
+    color_by: Annotated[ColorBy, Field(description="tint by growth time or height")] = Field(
+        default_factory=lambda: ColorBy(colors="ice", saturation=0.6)
+    )
+
+    @field_validator("light_direction")
+    @classmethod
+    def _nonzero_direction(cls, direction: tuple[float, float, float]):
+        return _check_direction(direction)
+
+
+@dataclass(frozen=True, config=_SETTINGS)
+class SilhouetteLayer:
+    """The structure as a flat cut-out, such as paper, with a drop shadow behind it."""
+
+    kind: Annotated[Literal["silhouette"], Field(description="layer type")] = "silhouette"
+    color: Annotated[HexColor, Field(description="color of the cut-out")] = "#f7f3ea"
+    surface_smoothing: Annotated[
+        float, Field(ge=0.0, description="Gaussian sigma applied to the outline, in sites")
+    ] = 0.6
+    edge_softness: Annotated[
+        float, Field(gt=0.0, description="width of the antialiased outline, in pixels")
+    ] = 1.2
+    shadow_offset: Annotated[
+        tuple[float, float],
+        Field(description="shadow offset right and down, as fractions of the canvas width"),
+    ] = (0.004, 0.006)
+    shadow_blur: Annotated[
+        float, Field(ge=0.0, description="shadow blur radius as a fraction of the canvas width")
+    ] = 0.004
+    shadow_strength: Annotated[Fraction, Field(description="how dark the shadow is")] = 0.45
+    color_by: Annotated[ColorBy, Field(description="tint by growth time or height")] = Field(
+        default_factory=lambda: ColorBy(colors=())
+    )
+
+
+@dataclass(frozen=True, config=_SETTINGS)
+class OutlineLayer:
+    """A line along the edge of the structure."""
+
+    kind: Annotated[Literal["outline"], Field(description="layer type")] = "outline"
+    color: Annotated[HexColor, Field(description="color of the line")] = "#1d2330"
+    width: Annotated[
+        float, Field(gt=0.0, description="line width as a fraction of the canvas width")
+    ] = 0.0012
+    opacity: Annotated[Fraction, Field(description="opacity of the line")] = 1.0
+    surface_smoothing: Annotated[
+        float, Field(ge=0.0, description="Gaussian sigma applied to the outline, in sites")
+    ] = 0.6
+
+
+@dataclass(frozen=True, config=_SETTINGS)
+class IsochronesLayer:
+    """Lines inside the structure where it stood at evenly spaced moments of its growth."""
+
+    kind: Annotated[Literal["isochrones"], Field(description="layer type")] = "isochrones"
+    count: Annotated[
+        int, Field(ge=1, description="number of intervals; the lines lie between them")
+    ] = 12
+    scale: Annotated[
+        GrowthTimeScale, Field(description='"fraction_grown" or "steps" (see render.growth_time)')
+    ] = "fraction_grown"
+    color: Annotated[HexColor, Field(description="color of the lines")] = "#3a3f4b"
+    width: Annotated[
+        float, Field(gt=0.0, description="line width as a fraction of the canvas width")
+    ] = 0.0006
+    opacity: Annotated[Fraction, Field(description="opacity of the lines")] = 0.6
+    surface_smoothing: Annotated[
+        float, Field(ge=0.0, description="Gaussian sigma applied to the fields, in sites")
+    ] = 0.8
+
+
+Layer = Annotated[
+    GlowLayer
+    | ContoursLayer
+    | MaterialLayer
+    | FrostedLayer
+    | SilhouetteLayer
+    | OutlineLayer
+    | IsochronesLayer,
+    Field(discriminator="kind"),
+]
 
 
 @dataclass(frozen=True, config=_SETTINGS)
@@ -233,6 +360,15 @@ class Post:
     ] = 0.004
     bloom_strength: Annotated[float, Field(ge=0.0, description="strength of the bloom")] = 0.06
     exposure: Annotated[float, Field(gt=0.0, description="overall brightness factor")] = 1.0
+    highlight_knee: Annotated[
+        float,
+        Field(
+            gt=0.0,
+            le=1.0,
+            description="level above which highlights are compressed smoothly toward 1 "
+            "instead of clipped (1 turns this off)",
+        ),
+    ] = 0.8
 
 
 @dataclass(frozen=True, config=_SETTINGS)
@@ -291,3 +427,22 @@ def save_render_settings(settings: RenderSettings, path: Path) -> None:
 def render_settings_schema() -> dict[str, Any]:
     """JSON Schema of a settings document, with each entry's description and range."""
     return _SETTINGS_ADAPTER.json_schema()
+
+
+@cache
+def looks() -> dict[str, RenderSettings]:
+    """The named looks shipped with naturans, one settings file each under looks/."""
+    found = {}
+    for entry in sorted(resources.files("naturans").joinpath("looks").iterdir(), key=str):
+        if entry.name.endswith(".toml") and entry.name != "palettes.toml":
+            document = tomllib.loads(entry.read_text(encoding="utf-8"))
+            found[entry.name.removesuffix(".toml")] = render_settings_from_dict(document)
+    return found
+
+
+def get_look(name: str) -> RenderSettings:
+    """The named look. An unknown name raises KeyError listing the known ones."""
+    known = looks()
+    if name not in known:
+        raise KeyError(f"no look {name!r}; known looks: {', '.join(known)}")
+    return known[name]

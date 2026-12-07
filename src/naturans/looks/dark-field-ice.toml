@@ -1,0 +1,92 @@
+size = 2048
+
+[background]
+kind = "radial"
+inner = "#0c1836"
+outer = "#02040b"
+falloff = 0.75
+
+[view]
+diameter = 0.62
+center = [
+    0.5,
+    0.5,
+]
+rotation = 0.5235987755982988
+
+[[layers]]
+kind = "glow"
+source = "environment"
+color = "#2a62a8"
+strength = 0.1
+power = 1.6
+
+[[layers]]
+kind = "contours"
+source = "environment"
+color = "#b8c6dc"
+depletion = [
+    0.38,
+    0.003,
+]
+ratio = 0.56
+width = 0.0004
+opacity = 0.45
+fade = 0.9
+
+[[layers]]
+kind = "material"
+material = "dark-field-ice"
+surface_smoothing = 0.5
+edge_softness = 1.4
+relief = 1.5
+lens_strength = 1.2
+thin_color = "#2a66b0"
+thick_color = "#cfe4ff"
+body_brightness = 0.22
+body_opacity = [
+    0.25,
+    0.85,
+]
+interior_scale = 2.0
+interior_clarity = 0.6
+scatter_slope = 0.5
+key_direction = [
+    -0.45,
+    -0.55,
+    0.7,
+]
+key_color = "#eef5ff"
+key_strength = 1.0
+key_floor = 0.2
+key_specular = 0.8
+specular_sharpness = 30.0
+rim_direction = [
+    0.62,
+    0.58,
+    0.3,
+]
+rim_color = "#f2c57a"
+rim_strength = 0.3
+
+[layers.color_by]
+role = "growth_time"
+scale = "fraction_grown"
+colors = [
+    "#f2bd62",
+    "#f0cf96",
+    "#e9e4da",
+    "#cddcf0",
+    "#a3c6f5",
+]
+saturation = 0.85
+
+[post]
+bloom_radius = 0.004
+bloom_strength = 0.06
+exposure = 1.0
+highlight_knee = 0.8
+
+[output]
+bit_depth = 8
+dither_seed = 0
