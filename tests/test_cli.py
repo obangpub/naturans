@@ -111,7 +111,7 @@ def test_provenance_of_a_rendered_image(tmp_path, monkeypatch, capsys):
 def test_presets_are_listed_and_written_as_editable_recipes(tmp_path, monkeypatch, capsys):
     _run(monkeypatch, "presets")
     listing = capsys.readouterr().out.splitlines()
-    assert len(listing) == 28
+    assert len(listing) == 36
     assert listing[1].split()[0] == "fig02-stellar-dendrite"
     assert "Stellar dendrite (Fig. 2, bottom right)" in listing[1]
 

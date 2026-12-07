@@ -57,9 +57,9 @@ Without noise, the update conserves the total mass *b* + *c* + *d* summed over a
 
 ## Parameters
 
-Each parameter is set in the `[model.parameters]` table of a recipe under the name in the second column. The ranges are those of the 28 presets, one for each crystal in the published figures that grows from a single seed [1]. `naturans presets` lists them, `naturans preset <id> recipe.toml` writes one as a recipe to edit, and `naturans explore <dir> --presets` grows them all.
+Each parameter is set in the `[model.parameters]` table of a recipe under the name in the second column. The ranges are those of the 28 published presets, one for each crystal in the published figures that grows from a single seed [1]. Eight more presets, curated for naturans, are variations of these chosen for forms the published ones do not show; each names the preset it varies. `naturans presets` lists them, `naturans preset <id> recipe.toml` writes one as a recipe to edit, and `naturans explore <dir> --presets` grows them all.
 
-| Symbol | Recipe entry | Role | Range in the presets |
+| Symbol | Recipe entry | Role | Range in the published presets |
 | ------- | ------------- | ------------- | ------------- |
 | ρ | `rho` | Vapor density far from the crystal; plays the role of supersaturation | 0.35 to 0.8 |
 | β | `beta` | Attachment threshold at tips and flat edges; sets the attachment anisotropy | 1.06 to 3.2 |

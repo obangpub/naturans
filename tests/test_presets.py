@@ -11,10 +11,19 @@ from naturans.simulation import grow_crystal
 PAPER_DOI = "10.1016/j.physd.2007.09.008"
 
 
+def _published() -> list:
+    return [preset for preset in presets() if preset.location.startswith("Fig. ")]
+
+
+def _curated() -> list:
+    return [preset for preset in presets() if not preset.location.startswith("Fig. ")]
+
+
 def test_every_published_figure_with_a_single_seed_has_presets():
     ids = [preset.id for preset in presets()]
-    assert len(ids) == len(set(ids)) == 28
-    figures = {preset.location.split(",")[0] for preset in presets()}
+    assert len(ids) == len(set(ids)) == 36
+    assert len(_published()) == 28
+    figures = {preset.location.split(",")[0] for preset in _published()}
     assert figures == {f"Fig. {number}" for number in (2, 4, 6, 9, 10, 11, 12, 13, 14, 15, 16)}
 
 
@@ -71,3 +80,20 @@ def test_preset_recipes_round_trip_and_presets_are_frozen():
     assert isinstance(preset, Preset)
     with pytest.raises(dataclasses.FrozenInstanceError):
         preset.title = "other"
+
+
+def test_curated_presets_name_the_published_preset_they_vary():
+    published_ids = {preset.id for preset in _published()}
+    curated = _curated()
+    assert len(curated) == 8
+    for preset in curated:
+        assert preset.source.citation.startswith("Curated for naturans")
+        base = preset.location.removeprefix("Variation of ")
+        assert base in published_ids, preset.id
+        assert base in preset.note
+        assert preset.morphology.tip_radius == preset.recipe.model.numerics.stop_radius
+
+
+def test_stored_shape_measures_of_a_curated_preset_match_a_regrown_crystal():
+    preset = get_preset("fern-star")
+    assert measure_morphology(grow_crystal(growth_config(preset.recipe))) == preset.morphology

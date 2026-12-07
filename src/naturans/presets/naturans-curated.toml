@@ -1,0 +1,242 @@
+# Presets curated for naturans. Each is a random neighbor of one of the published presets,
+# chosen from a gallery for a form that the published presets do not show.
+# Each preset's morphology is measured on the crystal its recipe grows.
+
+[source]
+citation = "Curated for naturans from random neighbors of the presets from J. Gravner and D. Griffeath, Physica D 237, 385–404 (2008)"
+doi = "10.1016/j.physd.2007.09.008"
+
+[defaults.model.numerics]
+domain_radius = 300
+stop_radius = 200
+max_steps = 100000
+
+[[presets]]
+id = "lace"
+title = "Lace"
+location = "Variation of fig13-dendrite-ends"
+note = "A random neighbor of the preset fig13-dendrite-ends, with each kinetic parameter and ρ changed by up to about 30 % and rounded to three significant figures."
+
+[presets.morphology]
+steps = 7171
+tip_radius = 200
+sites = 18403
+fill_fraction = 0.15259409125960813
+edge_fraction = 0.4808998532847905
+asymmetry = 0.0
+
+[presets.recipe]
+name = "lace"
+
+[presets.recipe.model.parameters]
+rho = 0.371
+beta = 1.06
+alpha = 0.435
+theta = 0.0887
+kappa = 0.000762
+mu = 0.121
+gamma = 0.000565
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "petals"
+title = "Petals"
+location = "Variation of fig13-dendrite-ends"
+note = "A random neighbor of the preset fig13-dendrite-ends, with each kinetic parameter and ρ changed by up to about 30 % and rounded to three significant figures. It grows slowly and is grown to a tip radius of 140 sites in a domain of radius 300; in a domain 1.5 times the crystal it runs short of vapor and stalls."
+
+[presets.morphology]
+steps = 87786
+tip_radius = 140
+sites = 33109
+fill_fraction = 0.5590753280086456
+edge_fraction = 0.05799027454770606
+asymmetry = 0.0
+
+[presets.recipe]
+name = "petals"
+
+[presets.recipe.model.parameters]
+rho = 0.321
+beta = 1.06
+alpha = 0.323
+theta = 0.0973
+kappa = 0.0012
+mu = 0.145
+gamma = 0.000623
+sigma = 0.0
+vapor_drift = 0.0
+
+[presets.recipe.model.numerics]
+domain_radius = 300
+stop_radius = 140
+max_steps = 100000
+boundary = "closed"
+
+[[presets]]
+id = "plate-centered-dendrite"
+title = "Dendrite with a plate at its center"
+location = "Variation of fig14-ribs"
+note = "A random neighbor of the preset fig14-ribs, with each kinetic parameter and ρ changed by up to about 30 % and rounded to three significant figures."
+
+[presets.morphology]
+steps = 10311
+tip_radius = 200
+sites = 63925
+fill_fraction = 0.5300536479797017
+edge_fraction = 0.060915134923738755
+asymmetry = 0.0
+
+[presets.recipe]
+name = "plate-centered-dendrite"
+
+[presets.recipe.model.parameters]
+rho = 0.401
+beta = 1.08
+alpha = 0.022
+theta = 0.0762
+kappa = 0.0026
+mu = 0.124
+gamma = 8.19e-07
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "notched-stellar-plate"
+title = "Notched stellar plate"
+location = "Variation of fig02-sectored-plate"
+note = "A random neighbor of the preset fig02-sectored-plate, with each kinetic parameter and ρ changed by up to about 30 % and rounded to three significant figures."
+
+[presets.morphology]
+steps = 14536
+tip_radius = 200
+sites = 69415
+fill_fraction = 0.5755756585766287
+edge_fraction = 0.0528127926240726
+asymmetry = 0.0
+
+[presets.recipe]
+name = "notched-stellar-plate"
+
+[presets.recipe.model.parameters]
+rho = 0.74
+beta = 2.45
+alpha = 0.00517
+theta = 0.00491
+kappa = 0.0605
+mu = 0.0166
+gamma = 9.83e-05
+sigma = 0.0
+vapor_drift = 2e-05
+
+[[presets]]
+id = "leaf-star"
+title = "Leaf star"
+location = "Variation of fig15a-vapor-rising"
+note = "A random neighbor of the preset fig15a-vapor-rising, with each kinetic parameter and ρ changed by up to about 30 % and rounded to three significant figures."
+
+[presets.morphology]
+steps = 10997
+tip_radius = 200
+sites = 59527
+fill_fraction = 0.49358628867090654
+edge_fraction = 0.05150603927629479
+asymmetry = 0.0
+
+[presets.recipe]
+name = "leaf-star"
+
+[presets.recipe.model.parameters]
+rho = 0.575
+beta = 1.61
+alpha = 0.682
+theta = 0.0631
+kappa = 0.00101
+mu = 0.0561
+gamma = 0.00038
+sigma = 0.0
+vapor_drift = 2e-05
+
+[[presets]]
+id = "fern-star"
+title = "Fern star"
+location = "Variation of fig12-mu-0.06"
+note = "A random neighbor of the preset fig12-mu-0.06, with each kinetic parameter and ρ changed by up to about 30 % and rounded to three significant figures."
+
+[presets.morphology]
+steps = 2159
+tip_radius = 200
+sites = 38491
+fill_fraction = 0.31915987429623305
+edge_fraction = 0.2807409524304383
+asymmetry = 0.0
+
+[presets.recipe]
+name = "fern-star"
+
+[presets.recipe.model.parameters]
+rho = 0.671
+beta = 1.33
+alpha = 0.121
+theta = 0.00425
+kappa = 0.000846
+mu = 0.0456
+gamma = 0.00079
+sigma = 0.0
+vapor_drift = 0.0
+
+[[presets]]
+id = "wild-fern"
+title = "Fern with noise"
+location = "Variation of fig16-noisy-faceted"
+note = "A random neighbor of the preset fig16-noisy-faceted, with each kinetic parameter and ρ changed by up to about 30 % and rounded to three significant figures."
+
+[presets.morphology]
+steps = 4454
+tip_radius = 200
+sites = 53220
+fill_fraction = 0.4412898732182984
+edge_fraction = 0.13992859827132656
+asymmetry = 0.12435174746335964
+
+[presets.recipe]
+name = "wild-fern"
+
+[presets.recipe.model.parameters]
+rho = 0.76
+beta = 1.72
+alpha = 0.263
+theta = 0.0197
+kappa = 0.0968
+mu = 0.0163
+gamma = 5.14e-05
+sigma = 1e-05
+vapor_drift = 0.0
+
+[[presets]]
+id = "needle-star"
+title = "Needle star"
+location = "Variation of fig13-simple-star"
+note = "A random neighbor of the preset fig13-simple-star, with each kinetic parameter and ρ changed by up to about 30 % and rounded to three significant figures."
+
+[presets.morphology]
+steps = 15956
+tip_radius = 200
+sites = 29233
+fill_fraction = 0.24239434167212545
+edge_fraction = 0.08353573016796087
+asymmetry = 0.0
+
+[presets.recipe]
+name = "needle-star"
+
+[presets.recipe.model.parameters]
+rho = 0.488
+beta = 1.56
+alpha = 0.215
+theta = 0.0235
+kappa = 0.13
+mu = 0.0146
+gamma = 0.000108
+sigma = 0.0
+vapor_drift = 0.0
