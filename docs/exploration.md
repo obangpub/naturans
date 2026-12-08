@@ -25,6 +25,14 @@ naturans sweep fern-star gallery --vary beta=1.3:1.7:3 --vary mu=0.03,0.06
 
 Values are given as a list or as `start:stop:count`. Any of ρ, β, α, θ, κ, μ, γ, σ, the vapor drift, the seed, and the stop radius can be swept. The gallery holds a result file for each crystal, a contact sheet with one row per value of the first parameter, and `index.json` with each crystal's recipe and measures; any entry regrows its crystal exactly. Crystals already grown come from the cache.
 
+Galleries from `explore` and `sweep` can also check every design against a process at a size, before you fall for one that cannot be made:
+
+```bash
+naturans sweep fern-star gallery --vary stop_radius=100,122,150,200 --process fdm-0.4mm --diameter 90
+```
+
+Each picture then gets a line saying whether the process can make it, or what stops it, such as the share of the area that is too narrow and the pieces it would break into, and `index.json` holds the full check ([making things](fabrication.md#checking-a-design)). In Python, `specimen.check("fdm-0.4mm", 90).passed` gives the same answer for any specimen.
+
 ## Measures
 
 `nat.describe(result)` returns the measures below, and every gallery entry records them, so a gallery of fifty crystals can be sorted for the most plate-like, the most branched, or the most delicate. They are computed from the outline and the thickness of the crystal, so they apply to any model that supplies those.

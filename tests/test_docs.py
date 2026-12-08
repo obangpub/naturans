@@ -8,6 +8,8 @@ import pytest
 DOCS = Path(__file__).parent.parent / "docs"
 CODE_BLOCK = re.compile(r"```python\n(.*?)```", re.DOTALL)
 LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
+# a line each tutorial prints when it has done what it set out to do
+OUTCOME = {"first-snowflake": "identical: True", "ornament": "After: can be made."}
 
 
 @pytest.mark.parametrize(
@@ -23,7 +25,7 @@ def test_tutorial_code_runs_in_order(tutorial, tmp_path, monkeypatch, capsys):
             exec(compile(block, f"{tutorial.name} block {number}", "exec"), namespace)
         except Exception as error:
             pytest.fail(f"{tutorial.name}, code block {number} failed: {error!r}\n{block}")
-    assert "identical: True" in capsys.readouterr().out
+    assert OUTCOME[tutorial.stem] in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("document", sorted(DOCS.rglob("*.md")), ids=lambda p: p.stem)

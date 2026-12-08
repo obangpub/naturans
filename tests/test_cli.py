@@ -339,3 +339,33 @@ def test_engrave_and_outline_as_dxf(tmp_path, monkeypatch, capsys):
     dxf_path = tmp_path / "fern.dxf"
     _run(monkeypatch, "outline", result_path, dxf_path, "--diameter", 60)
     assert dxf_path.is_file() and (tmp_path / "fern.dxf.recipe.toml").is_file()
+
+
+def test_screened_sweep_needs_both_process_and_diameter(tmp_path, monkeypatch, capsys):
+    gallery = tmp_path / "sweep"
+    _run(
+        monkeypatch,
+        "sweep",
+        "fern-star",
+        gallery,
+        "--vary",
+        "stop_radius=100",
+        "--process",
+        "fdm-0.4mm",
+        "--diameter",
+        90,
+    )
+    capsys.readouterr()
+    (entry,) = json.loads((gallery / "index.json").read_text(encoding="utf-8"))
+    assert entry["fabrication"]["process"] == "fdm-0.4mm" and entry["fabrication"]["passed"]
+    with pytest.raises(SystemExit, match="go together"):
+        _run(
+            monkeypatch,
+            "sweep",
+            "fern-star",
+            gallery,
+            "--vary",
+            "stop_radius=100",
+            "--process",
+            "fdm-0.4mm",
+        )

@@ -103,3 +103,30 @@ def test_gallery_reports_progress_through_its_callback_and_the_log(
     assert len(messages) == total
     assert messages[0].startswith(f"[1/{total}] {candidates[0].name}:")
     assert capsys.readouterr().out == ""
+
+
+def test_screened_gallery_records_each_check_and_labels_it(tmp_path):
+    from naturans.api import sweep
+    from naturans.explore import screen_label, write_specimen_gallery
+    from naturans.fabrication import get_process
+
+    process = get_process("fdm-0.4mm")
+    grown = sweep("fern-star", {"stop_radius": [100, 150]})
+    write_specimen_gallery(
+        grown.specimens, tmp_path, 2, grown.names, thumbnail_size=96, screen=(process, 90.0)
+    )
+    index = json.loads((tmp_path / "index.json").read_text(encoding="utf-8"))
+    checks = [entry["fabrication"] for entry in index]
+    # the smaller crystal has wider branches at the same diameter
+    assert [checked["passed"] for checked in checks] == [True, False]
+    for specimen, checked in zip(grown.specimens, checks, strict=True):
+        direct = specimen.check(process, 90.0)
+        assert checked["thin_fraction"] == direct.thin_fraction
+        assert checked["pieces"] == direct.pieces
+    assert screen_label(grown.specimens[0].check(process, 90.0)) == (
+        "fdm-0.4mm at 90 mm: can be made"
+    )
+    failed = grown.specimens[1].check(process, 90.0)
+    assert screen_label(failed) == (
+        f"fdm-0.4mm at 90 mm: {100 * failed.thin_fraction:.1f} % thin, {failed.pieces} pieces"
+    )

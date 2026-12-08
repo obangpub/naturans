@@ -13,6 +13,7 @@ from naturans.api import as_recipe, fit, sweep, with_changes
 from naturans.cache import cache_info, clear_cache, grow_result
 from naturans.engraving import engraving
 from naturans.explore import (
+    Screen,
     grow_gallery,
     perturbed_candidates,
     preset_candidates,
@@ -53,6 +54,7 @@ def main() -> None:
     explore.add_argument("--stop-radius", type=int, default=220, help="for --presets, in sites")
     explore.add_argument("--max-steps", type=int, default=60000, help="for --presets")
     explore.add_argument("--columns", type=int, default=5)
+    _add_screen_arguments(explore)
     explore.set_defaults(run=_explore)
 
     sweep = commands.add_parser("sweep", help="grow a design over values of one or two parameters")
@@ -66,6 +68,7 @@ def main() -> None:
         help="a parameter and its values, as 1.4,1.6,1.8 or start:stop:count; give once or twice",
     )
     sweep.add_argument("--stop-radius", type=int, help="grow to this tip radius instead")
+    _add_screen_arguments(sweep)
     sweep.set_defaults(run=_sweep)
 
     quicklook = commands.add_parser("quicklook", help="diagnostic picture of a grown crystal")
@@ -214,8 +217,23 @@ def _explore(arguments: argparse.Namespace) -> None:
     else:
         base = growth_config(load_recipe(arguments.around))
         candidates = perturbed_candidates(base, arguments.count, arguments.spread, arguments.seed)
-    sheet_path = grow_gallery(candidates, arguments.gallery_dir, columns=arguments.columns)
+    sheet_path = grow_gallery(
+        candidates, arguments.gallery_dir, columns=arguments.columns, screen=_screen(arguments)
+    )
     print(sheet_path)
+
+
+def _add_screen_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument("--process", help="check every design against this process profile")
+    command.add_argument("--diameter", type=float, help="tip-to-tip size in mm for --process")
+
+
+def _screen(arguments: argparse.Namespace) -> Screen | None:
+    if (arguments.process is None) != (arguments.diameter is None):
+        raise SystemExit("--process and --diameter go together")
+    if arguments.process is None:
+        return None
+    return get_process(arguments.process), arguments.diameter
 
 
 def _quicklook(arguments: argparse.Namespace) -> None:
@@ -278,7 +296,15 @@ def _sweep(arguments: argparse.Namespace) -> None:
         progress=lambda number, total, item: logger.info("[%d/%d] %s", number, total, item.name),
     )
     columns = len(result.values[-1])
-    print(write_specimen_gallery(result.specimens, arguments.gallery_dir, columns, result.names))
+    print(
+        write_specimen_gallery(
+            result.specimens,
+            arguments.gallery_dir,
+            columns,
+            result.names,
+            screen=_screen(arguments),
+        )
+    )
 
 
 def _parse_vary(item: str) -> tuple[str, list[float]]:

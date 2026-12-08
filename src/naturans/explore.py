@@ -13,13 +13,21 @@ from PIL import Image, ImageDraw, ImageFont
 
 from naturans.config import GrowthConfig
 from naturans.descriptors import Descriptors, Morphology, describe, measure_morphology
+from naturans.fabrication import FabricationCheck, Process, check
+from naturans.geometry import outline
 from naturans.presets import preset_config, presets
 from naturans.render import render_quicklook
-from naturans.results import save_result
+from naturans.results import FieldResult, save_result
 from naturans.simulation import crystal_result, grow_crystal
 from naturans.typography import FONT_DIR
 
 LABEL_FONT = FONT_DIR / "EBGaramond-wght.ttf"
+# a process and a diameter in mm to check every specimen of a gallery against
+Screen = tuple[Process, float]
+# a label line, alone or with its color
+Line = str | tuple[str, tuple[int, int, int]]
+_PASSED_COLOR = (140, 205, 150)
+_FAILED_COLOR = (230, 135, 120)
 
 logger = logging.getLogger(__name__)
 
@@ -86,11 +94,14 @@ def grow_gallery(
     thumbnail_size: int = 420,
     columns: int = 5,
     progress: Callable[[GalleryProgress], None] | None = None,
+    screen: Screen | None = None,
 ) -> Path:
     """Grow every candidate and save the crystals, an index, and a labeled contact sheet.
 
     Returns the path of the contact sheet. index.json has the recipe of every candidate,
-    so any of them can be regrown. If given, progress is called after each candidate.
+    so any of them can be regrown. If given, progress is called after each candidate, and
+    every candidate is checked against screen, a process and a diameter in mm (see
+    screen_label).
     """
     crystals_dir = gallery_dir / "crystals"
     crystals_dir.mkdir(parents=True, exist_ok=True)
@@ -116,8 +127,12 @@ def grow_gallery(
         result = crystal_result(crystal)
         save_result(result, crystals_dir / f"{config.name}.npz")
         thumbnails.append(render_quicklook(result, thumbnail_size))
-        labels.append(_candidate_label(config, morphology))
-        index.append({"recipe": dict(result.recipe), "morphology": asdict(morphology)})
+        label: list[Line] = list(_candidate_label(config, morphology))
+        entry = {"recipe": dict(result.recipe), "morphology": asdict(morphology)}
+        if screen is not None:
+            label.append(_screen(result, screen, entry))
+        labels.append(label)
+        index.append(entry)
 
     index_text = json.dumps(index, indent=2, ensure_ascii=False) + "\n"
     (gallery_dir / "index.json").write_bytes(index_text.encode("utf-8"))
@@ -147,11 +162,14 @@ def write_specimen_gallery(
     columns: int,
     shown: Sequence[str] = (),
     thumbnail_size: int = 420,
+    screen: Screen | None = None,
 ) -> Path:
     """Save specimens as result files with a contact sheet and an index of recipes and measures.
 
     shown names the parameters to print under each thumbnail, such as the swept ones. Returns
-    the path of the contact sheet. index.json holds each specimen's recipe and descriptors.
+    the path of the contact sheet. index.json holds each specimen's recipe and descriptors,
+    and, if screen gives a process and a diameter in mm, its fabrication check (see
+    screen_label).
     """
     results_dir = gallery_dir / "results"
     results_dir.mkdir(parents=True, exist_ok=True)
@@ -160,13 +178,44 @@ def write_specimen_gallery(
         descriptors = describe(specimen.result)
         save_result(specimen.result, results_dir / f"{specimen.name}.npz")
         thumbnails.append(render_quicklook(specimen.result, thumbnail_size))
-        labels.append(_specimen_label(specimen, descriptors, shown))
-        index.append({"recipe": dict(specimen.result.recipe), "descriptors": asdict(descriptors)})
+        label: list[Line] = list(_specimen_label(specimen, descriptors, shown))
+        entry = {"recipe": dict(specimen.result.recipe), "descriptors": asdict(descriptors)}
+        if screen is not None:
+            label.append(_screen(specimen.result, screen, entry))
+        labels.append(label)
+        index.append(entry)
     index_text = json.dumps(index, indent=2, ensure_ascii=False) + "\n"
     (gallery_dir / "index.json").write_bytes(index_text.encode("utf-8"))
     sheet_path = gallery_dir / "contact_sheet.png"
     _contact_sheet(thumbnails, labels, columns).save(sheet_path)
     return sheet_path
+
+
+def screen_label(result: FabricationCheck) -> str:
+    """One short line on whether a process can make a design: the process and size, then
+    "can be made", or what stops it: the share that is too narrow, the pieces it would
+    break into, the holes that are too small, and whether it is too big for the machine."""
+    heading = f"{result.process} at {result.diameter_mm:g} mm: "
+    if result.passed:
+        return heading + "can be made"
+    problems = []
+    if result.thin_fraction > 0.0:
+        problems.append(f"{100.0 * result.thin_fraction:.1f} % thin")
+    if result.pieces > 1:
+        problems.append(f"{result.pieces} pieces")
+    if result.small_holes:
+        problems.append(f"{result.small_holes} small holes")
+    if result.fits is False:
+        problems.append("too big")
+    return heading + ", ".join(problems)
+
+
+def _screen(result: FieldResult, screen: Screen, entry: dict[str, Any]) -> Line:
+    """Check a result for the screen, record the check in its index entry, and label it."""
+    process, diameter_mm = screen
+    checked = check(outline(result, diameter_mm), process)
+    entry["fabrication"] = asdict(checked)
+    return screen_label(checked), _PASSED_COLOR if checked.passed else _FAILED_COLOR
 
 
 def _specimen_label(specimen: Any, descriptors: Descriptors, shown: Sequence[str]) -> list[str]:
@@ -210,12 +259,12 @@ def _candidate_label(config: GrowthConfig, morphology: Morphology) -> list[str]:
 
 
 def _contact_sheet(
-    thumbnails: list[np.ndarray], labels: list[list[str]], columns: int
+    thumbnails: list[np.ndarray], labels: list[list[Line]], columns: int
 ) -> Image.Image:
     thumbnail_size = thumbnails[0].shape[0]
     font_size = max(12, thumbnail_size // 24)
     line_height = round(font_size * 1.25)
-    label_height = line_height * 5 + font_size // 2
+    label_height = line_height * max(5, *(len(lines) for lines in labels)) + font_size // 2
     margin = font_size
     cell_width = thumbnail_size + margin
     cell_height = thumbnail_size + label_height + margin
@@ -231,7 +280,10 @@ def _contact_sheet(
         top = margin + (position // columns) * cell_height
         sheet.paste(Image.fromarray(thumbnail), (left, top))
         for line_number, line in enumerate(lines):
-            color = (232, 226, 205) if line_number == 0 else (150, 160, 180)
+            if isinstance(line, tuple):
+                line, color = line
+            else:
+                color = (232, 226, 205) if line_number == 0 else (150, 160, 180)
             text_top = top + thumbnail_size + font_size // 3 + line_number * line_height
             draw.text((left, text_top), line, font=font, fill=color)
     return sheet
