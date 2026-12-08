@@ -126,6 +126,15 @@ def main() -> None:
     prepare_command.add_argument(
         "--thickness", type=float, help="part thickness in mm, for .stl and .3mf"
     )
+    prepare_command.add_argument(
+        "--relief", type=float, help="relief in mm above the thickness, for .stl and .3mf"
+    )
+    prepare_command.add_argument(
+        "--relief-field",
+        choices=["height", "growth_time"],
+        default="height",
+        help="what the relief follows: crystal mass, or age with the oldest parts highest",
+    )
     prepare_command.add_argument("--process", required=True, help="process profile id")
     prepare_command.add_argument("--diameter", type=float, required=True, help="tip to tip, mm")
     prepare_command.add_argument("--prune", type=float, help="remove narrow spurs shorter, mm")
@@ -319,7 +328,11 @@ def _prepare(arguments: argparse.Namespace) -> None:
     if arguments.output.suffix in (".stl", ".3mf"):
         if arguments.thickness is None:
             raise SystemExit(f"{arguments.output}: a printed part needs --thickness")
-        part.mesh(arguments.thickness).save(arguments.output)
+        if arguments.relief is None:
+            part.mesh(arguments.thickness).save(arguments.output)
+        else:
+            mesh = part.relief(arguments.thickness, arguments.relief, field=arguments.relief_field)
+            mesh.save(arguments.output)
     else:
         part.save(arguments.output)
     print(part.report())

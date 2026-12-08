@@ -37,10 +37,11 @@
 .. autoclass:: naturans.Process
 .. autoclass:: naturans.FabricationCheck
 .. autoclass:: naturans.Part
-   :members: report, save, save_comparison, mesh
+   :members: report, save, save_comparison, mesh, relief
 .. autoclass:: naturans.Mesh
    :members: save
 .. autofunction:: naturans.extrude
+.. autofunction:: naturans.relief
 .. autofunction:: naturans.check_mesh
 .. autoclass:: naturans.MeshCheck
 ```

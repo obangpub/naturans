@@ -1,3 +1,4 @@
+import math
 import struct
 import tomllib
 import xml.etree.ElementTree as ElementTree
@@ -6,12 +7,20 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
+import shapely
 import trimesh
 
 import naturans as nat
 from naturans.geometry import outline
-from naturans.lattice import hex_distance
-from naturans.mesh import CORE_NAMESPACE, check_mesh, extrude, read_3mf_metadata
+from naturans.lattice import Viewport, hex_distance, resample_to_image
+from naturans.mesh import (
+    CORE_NAMESPACE,
+    check_mesh,
+    extrude,
+    read_3mf_metadata,
+    relief_values,
+)
+from naturans.provenance import content_hash
 from naturans.recipe import recipe_from_dict
 from naturans.results import FieldInfo, FieldResult, HexagonalLattice, result_hash
 
@@ -123,3 +132,80 @@ def test_broken_meshes_are_refused(part, tmp_path):
         mesh.save(tmp_path / "part.obj")
     with pytest.raises(ValueError, match="positive"):
         extrude(part.prepared, 0.0)
+
+
+def _integrated_volume(part, base, rise, field, step=0.05):
+    """Volume of a relief by summing the sampled field over a fine grid inside the outline."""
+    shape = part.prepared
+    reach = max(abs(bound) for bound in shape.geometry.bounds)
+    size = 2 * math.ceil(reach / step) + 1
+    viewport = Viewport.centered(size, step / shape.spacing_mm, rotation=math.pi / 2.0)
+    heights = base + rise * resample_to_image(relief_values(part.result, field), viewport)
+    centers = (np.arange(size) - (size - 1) / 2.0) * step
+    x, y = np.meshgrid(centers, -centers)
+    return float(heights[shapely.contains_xy(shape.geometry, x, y)].sum()) * step**2
+
+
+@pytest.mark.parametrize("field", ["height", "growth_time"])
+def test_relief_is_closed_and_holds_the_volume_under_its_surface(part, field):
+    mesh = part.relief(1.2, 1.2, field=field)
+    measured = check_mesh(mesh)
+    assert measured.closed
+    area = part.prepared.area_mm2
+    assert area * 1.2 < measured.volume_mm3 < area * 2.4
+    assert measured.volume_mm3 == pytest.approx(_integrated_volume(part, 1.2, 1.2, field), rel=0.01)
+    width, height = part.prepared.size_mm
+    assert measured.size_mm[:2] == pytest.approx((width, height), rel=TOLERANCE)
+    assert mesh.vertices[:, 2].min() == pytest.approx(0.0, abs=TOLERANCE)
+    # the grid samples between sites, so the highest point may fall a little short of the top
+    assert 2.3 < mesh.vertices[:, 2].max() <= 2.4 + TOLERANCE
+    assert check_mesh(mesh).shared_positions == 0
+
+
+def test_growth_time_relief_is_highest_at_the_center_and_flat_on_the_loop(part):
+    mesh = part.relief(1.2, 1.2, field="growth_time")
+    vertices = mesh.vertices
+    near_center = np.hypot(vertices[:, 0], vertices[:, 1]) < 0.5
+    assert vertices[near_center, 2].max() == pytest.approx(2.4, abs=1e-3)
+    # the loop sits above the top tip, where there is no crystal
+    on_loop = vertices[:, 1] > part.original.geometry.bounds[3] + 0.5
+    assert on_loop.any() and vertices[on_loop, 2].max() == pytest.approx(1.2, abs=TOLERANCE)
+
+
+def test_relief_saves_with_its_provenance(part, tmp_path):
+    path = part.relief(1.2, 0.8).save(tmp_path / "relief.3mf")
+    loaded = trimesh.load(path, force="mesh")
+    assert loaded.is_watertight and loaded.is_winding_consistent
+    _, record = read_3mf_metadata(path)
+    assert record["operation"] == "relief"
+    parameters = {
+        "base_mm": 1.2,
+        "relief_mm": 0.8,
+        "field": "height",
+        "resolution_mm": part.prepared.spacing_mm,
+    }
+    assert record["parameters_hash"] == content_hash(parameters)
+    assert record["input_provenance"]["shape"]["operation"] == "prepare"
+
+
+def test_relief_refuses_bad_values(part):
+    with pytest.raises(ValueError, match="positive"):
+        part.relief(0.0, 1.0)
+    with pytest.raises(ValueError, match="positive"):
+        part.relief(1.2, 1.0, resolution_mm=0.0)
+    with pytest.raises(ValueError, match="unknown relief field"):
+        relief_values(part.result, "temperature")
+
+
+def test_meshes_with_vertices_at_one_position_are_refused(part, tmp_path):
+    mesh = part.mesh(2.4)
+    # a copy of one vertex, used by one corner of one triangle in place of the original: the
+    # edges still pair up by index, but not by position, which is all an STL file keeps
+    vertices = np.vstack([mesh.vertices, mesh.vertices[mesh.faces[0, 0]]])
+    faces = mesh.faces.copy()
+    faces[0, 0] = len(mesh.vertices)
+    split = replace(mesh, vertices=vertices, faces=faces)
+    measured = check_mesh(split)
+    assert measured.shared_positions == 1 and not measured.closed
+    with pytest.raises(ValueError, match="not closed"):
+        split.save(tmp_path / "split.stl")

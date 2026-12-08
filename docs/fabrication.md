@@ -1,6 +1,6 @@
 # Making things
 
-naturans prepares crystals for laser cutting and 3D printing. So far it traces the outline of a crystal, exports it for cutting, checks whether a process can make it at a given size, prepares it with reported changes when it cannot, and extrudes it into a flat part for printing; relief parts come next.
+naturans prepares crystals for laser cutting and 3D printing. So far it traces the outline of a crystal, exports it for cutting, checks whether a process can make it at a given size, prepares it with reported changes when it cannot, and makes flat or relief parts for printing.
 
 ## Outlines for cutting
 
@@ -100,4 +100,22 @@ part.mesh(2.4).save("ornament.3mf")
 naturans prepare result.npz ornament.3mf --process fdm-0.4mm --diameter 90 --thickness 2.4 --loop 3
 ```
 
-The mesh is built with the manifold3d library, whose results are closed and manifold by construction, and it is checked again before it is written: every edge must join exactly two triangles that meet it in opposite directions, so the part has no gaps or loose faces. The part lies on the build plate, centered, with one branch along +y. A 3MF file records its unit, millimeters, and carries the recipe and the provenance of the whole chain, from the growth through the outline and the fixes to the extrusion; an STL file holds only the triangles, also in millimeters. The same part always gives the same file.
+The mesh is built with the manifold3d library, whose results are closed and manifold by construction, and it is checked again before it is written: every edge must join exactly two triangles that meet it in opposite directions, so the part has no gaps or loose faces. The part lies on the build plate, centered, with one branch along +y. A 3MF file records its unit, millimeters, and carries the recipe and the provenance of the whole chain, from the growth through the outline and the fixes to the extrusion; an STL file holds only the triangles, also in millimeters, so the check also refuses a mesh in which two separate vertices share a position, since slicers join vertices by position. The same part always gives the same file.
+
+## Relief parts
+
+A relief part keeps the outline but rises on top with the crystal itself:
+
+```python
+part.relief(1.2, 1.2).save("ornament-relief.3mf")                       # crystal mass
+part.relief(1.2, 1.2, field="growth_time").save("ornament-age.3mf")     # oldest parts highest
+```
+
+```bash
+naturans prepare result.npz ornament-relief.3mf --process fdm-0.4mm --diameter 90 --thickness 1.2 --relief 1.2
+```
+
+The part is 1.2 mm thick everywhere and up to 1.2 mm more on top. With `"height"`, the default, the top follows the crystal mass, relative to its 99th percentile over the crystal, as the renderer does, so ridges rise along the branches. With `"growth_time"`, the oldest parts are highest and the part rises toward its center. Area added in preparing the part, such as a frame or a loop, stays at the base thickness.
+
+The field is sampled once per lattice spacing, the resolution of the model, and interpolated within each lattice triangle; `resolution_mm` changes the spacing. The part is the outline extruded to the full height, cut by a closed solid whose top follows the field, so it is closed and manifold like the flat part. Detail finer than the nozzle or the layer height still prints, but softened.
+

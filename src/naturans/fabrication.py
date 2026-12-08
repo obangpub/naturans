@@ -29,7 +29,7 @@ from shapely import MultiPolygon, Point, Polygon, unary_union
 from shapely import buffer as shapely_buffer
 
 from naturans.geometry import ROW_HEIGHT, Shape2D, outline
-from naturans.mesh import Mesh, extrude
+from naturans.mesh import Mesh, ReliefField, extrude, relief
 from naturans.provenance import provenance_record
 from naturans.render import growth_time
 from naturans.results import FieldResult
@@ -202,6 +202,7 @@ class Part:
 
     original: the outline as grown; prepared: the outline as it will be made
     before, after: the checks of the original and of the prepared outline
+    result: the grown result the outline was traced from
     """
 
     original: Shape2D
@@ -211,6 +212,7 @@ class Part:
     changes: tuple[Change, ...]
     before: FabricationCheck
     after: FabricationCheck
+    result: FieldResult
 
     def report(self) -> str:
         """The checks and changes as plain sentences."""
@@ -227,6 +229,25 @@ class Part:
     def mesh(self, thickness_mm: float) -> Mesh:
         """The prepared outline extruded to a flat part thickness_mm thick, for printing."""
         return extrude(self.prepared, thickness_mm)
+
+    def relief(
+        self,
+        base_mm: float,
+        relief_mm: float,
+        *,
+        field: ReliefField = "height",
+        resolution_mm: float | None = None,
+    ) -> Mesh:
+        """The prepared outline as a part base_mm thick that rises up to relief_mm more with a
+        field of the crystal; see naturans.mesh.relief."""
+        return relief(
+            self.prepared,
+            self.result,
+            base_mm,
+            relief_mm,
+            field=field,
+            resolution_mm=resolution_mm,
+        )
 
     def save_comparison(self, path: str | Path, size: int = 1200) -> Path:
         """A PNG of the original in gray, area added in red, and area removed in blue."""
@@ -397,7 +418,7 @@ def prepare(
     )
     prepared = Shape2D(geometry, original.spacing_mm, original.recipe, record)
     after = check(prepared, process, thin_tolerance)
-    return Part(original, prepared, process.id, diameter_mm, tuple(changes), before, after)
+    return Part(original, prepared, process.id, diameter_mm, tuple(changes), before, after, result)
 
 
 def _filled(geometry, hole_radius: float):

@@ -293,3 +293,31 @@ def test_prepare_writes_a_printable_part(tmp_path, monkeypatch, capsys):
             "--diameter",
             60,
         )
+
+
+def test_prepare_writes_a_relief_part(tmp_path, monkeypatch, capsys):
+    import trimesh
+
+    result_path = tmp_path / "fern.npz"
+    _run(monkeypatch, "grow", "fern-star", "--stop-radius", 100, "--output", result_path)
+    part_path = tmp_path / "fern.stl"
+    _run(
+        monkeypatch,
+        "prepare",
+        result_path,
+        part_path,
+        "--process",
+        "fdm-0.4mm",
+        "--diameter",
+        60,
+        "--thickness",
+        1.2,
+        "--relief",
+        0.8,
+        "--relief-field",
+        "growth_time",
+    )
+    capsys.readouterr()
+    loaded = trimesh.load(part_path, force="mesh")
+    assert loaded.is_watertight
+    assert loaded.extents[2] == pytest.approx(2.0, abs=1e-3)

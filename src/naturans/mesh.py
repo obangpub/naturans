@@ -6,31 +6,42 @@ written: each edge must join exactly two triangles that meet it in opposite dire
 volume must be positive and match the area of the outline times the thickness, and the size
 must be as asked.
 
+A relief part rises on top with a field of the crystal: its outline extruded to the full
+height is intersected with a closed solid whose top follows the field.
+
 STL files hold only triangles. 3MF files also hold the unit, millimeters, and the recipe and
 provenance of the part as metadata; they are zip archives, written with a fixed date so that
 the same part always gives the same file.
 """
 
 import json
+import math
 import struct
 import xml.etree.ElementTree as ElementTree
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import tomli_w
 from manifold3d import CrossSection, Manifold
+from manifold3d import Mesh as ManifoldMesh
 from shapely.geometry.polygon import orient
 
 from naturans.geometry import METADATA_NAMESPACE, Shape2D
+from naturans.lattice import Viewport, resample_to_image
 from naturans.provenance import provenance_record
+from naturans.render import growth_time
+from naturans.results import FieldResult
 
 CORE_NAMESPACE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 # relative difference allowed between the volume of a mesh and area times thickness
 VOLUME_TOLERANCE = 1e-6
 _ZIP_DATE = (1980, 1, 1, 0, 0, 0)
+ReliefField = Literal["height", "growth_time"]
+# fractions of a sampling step by which relief grids are shifted, tried in turn
+_GRID_SHIFTS = ((3.0 - math.sqrt(5.0)) / 2.0, math.sqrt(2.0) - 1.0, math.pi - 3.0)
 
 
 @dataclass(frozen=True, eq=False)
@@ -62,11 +73,16 @@ class Mesh:
 
 @dataclass(frozen=True)
 class MeshCheck:
-    """closed: every edge joins exactly two triangles, in opposite directions
+    """closed: every edge joins exactly two triangles, in opposite directions, and no two
+    vertices share a position
+    shared_positions: vertices at the same position, in single precision, as another vertex;
+    STL files keep only positions, and slicers join vertices that share one, so such a mesh
+    would be read with edges that join more than two triangles
     volume_mm3: enclosed volume, positive when the triangles face outward
     size_mm: extent along x, y, and z"""
 
     closed: bool
+    shared_positions: int
     volume_mm3: float
     size_mm: tuple[float, float, float]
     triangles: int
@@ -76,6 +92,82 @@ def extrude(shape: Shape2D, thickness_mm: float) -> Mesh:
     """The shape extruded upward from z = 0 to thickness_mm."""
     if thickness_mm <= 0.0:
         raise ValueError("thickness_mm must be positive")
+    solid = Manifold.extrude(_cross_section(shape), thickness_mm)
+    record = provenance_record(
+        "extrude",
+        {"thickness_mm": thickness_mm},
+        input_provenance={"shape": shape.provenance},
+    )
+    return _as_mesh(solid, shape, record)
+
+
+def relief(
+    shape: Shape2D,
+    result: FieldResult,
+    base_mm: float,
+    relief_mm: float,
+    *,
+    field: ReliefField = "height",
+    resolution_mm: float | None = None,
+) -> Mesh:
+    """The shape as a part whose top rises with a field of the result it was traced from.
+
+    The part is base_mm thick everywhere, and up to relief_mm more on top: "height" raises
+    it with the crystal mass, relative to its 99th percentile over the crystal, as the
+    renderer does, and "growth_time" raises the oldest parts most, so the part rises toward
+    its center. Parts added in preparing it, such as a frame or a loop, stay at base_mm. The
+    field is sampled every resolution_mm (by default, once per lattice spacing, the
+    resolution of the model) and interpolated linearly within each lattice triangle.
+    """
+    if base_mm <= 0.0 or relief_mm <= 0.0:
+        raise ValueError("base_mm and relief_mm must be positive")
+    step = shape.spacing_mm if resolution_mm is None else resolution_mm
+    if step <= 0.0:
+        raise ValueError("resolution_mm must be positive")
+    reach = max(abs(bound) for bound in shape.geometry.bounds)
+    size = 2 * math.ceil(reach / step) + 3
+    # the outline turns the lattice by a quarter turn and scales it by the spacing, so a
+    # viewport with the same turn samples the field in the outline's coordinates
+    outline = Manifold.extrude(_cross_section(shape), base_mm + relief_mm + 1.0)
+    record = provenance_record(
+        "relief",
+        {"base_mm": base_mm, "relief_mm": relief_mm, "field": field, "resolution_mm": step},
+        input_provenance={"shape": shape.provenance},
+    )
+    # the outline's corners lie on the lattice, and a grid that lines up with them makes
+    # the intersection leave separate vertices at one position; a grid shifted by a fraction
+    # of a step that matches nothing on the lattice avoids this
+    for shift in _GRID_SHIFTS:
+        viewport = Viewport(
+            size,
+            (size - 1) / 2.0 - shift,
+            (size - 1) / 2.0 + shift,
+            step / shape.spacing_mm,
+            rotation=math.pi / 2.0,
+        )
+        heights = base_mm + relief_mm * resample_to_image(relief_values(result, field), viewport)
+        # image rows run downward, so flip them to make y increase with the row
+        corner = (shift - (size - 1) / 2.0) * step
+        surface = _height_solid(heights[::-1].astype(np.float64), corner, step, floor=-1.0)
+        mesh = _as_mesh(outline ^ surface, shape, record)
+        if check_mesh(mesh).shared_positions == 0:
+            return mesh
+    raise ValueError("the relief could not be made without vertices that share a position")
+
+
+def relief_values(result: FieldResult, field: ReliefField) -> np.ndarray:
+    """The field a relief follows, from 0 to 1 on the crystal and 0 off it."""
+    occupied = result.role("occupancy")
+    if field == "height":
+        mass = result.role("height")
+        reference = float(np.percentile(mass[occupied], 99.0))
+        return np.where(occupied, np.clip(mass / reference, 0.0, 1.0), 0.0)
+    if field == "growth_time":
+        return np.where(occupied, 1.0 - growth_time(result), 0.0)
+    raise ValueError(f"unknown relief field {field!r}")
+
+
+def _cross_section(shape: Shape2D) -> CrossSection:
     # manifold3d fills counterclockwise rings and cuts clockwise ones, and shapely does not
     # promise an orientation after unions and offsets, so every polygon is oriented first
     rings = [
@@ -83,17 +175,50 @@ def extrude(shape: Shape2D, thickness_mm: float) -> Mesh:
         for polygon in (orient(polygon, sign=1.0) for polygon in shape.geometry.geoms)
         for ring in (polygon.exterior, *polygon.interiors)
     ]
-    solid = Manifold.extrude(CrossSection(rings), thickness_mm)
+    return CrossSection(rings)
+
+
+def _height_solid(heights: np.ndarray, corner: float, step: float, floor: float) -> Manifold:
+    """A closed solid over a square grid, from z = floor up to the given heights, where
+    heights[i, j] lies at x = corner + j step, y = corner + i step."""
+    rows, cols = heights.shape
+    xs, ys = np.meshgrid(corner + step * np.arange(cols), corner + step * np.arange(rows))
+    top = np.column_stack([xs.ravel(), ys.ravel(), heights.ravel()])
+    bottom = np.column_stack([xs.ravel(), ys.ravel(), np.full(rows * cols, floor)])
+    count = rows * cols
+    index = np.arange(count).reshape(rows, cols)
+    a, b, c, d = index[:-1, :-1], index[:-1, 1:], index[1:, 1:], index[1:, :-1]
+    # counterclockwise seen from above, so the top faces up
+    upper = np.concatenate(
+        [np.stack([a, b, c], axis=-1).reshape(-1, 3), np.stack([a, c, d], axis=-1).reshape(-1, 3)]
+    )
+    lower = upper[:, ::-1] + count
+    # the boundary, counterclockwise seen from above, joined to the floor by walls
+    loop = np.concatenate([index[0, :], index[1:, -1], index[-1, -2::-1], index[-2:0:-1, 0]])
+    following = np.roll(loop, -1)
+    walls = np.concatenate(
+        [
+            np.stack([loop, loop + count, following + count], axis=-1),
+            np.stack([loop, following + count, following], axis=-1),
+        ]
+    )
+    solid = Manifold(
+        ManifoldMesh(
+            vert_properties=np.vstack([top, bottom]).astype(np.float32),
+            tri_verts=np.concatenate([upper, lower, walls]).astype(np.uint32),
+        )
+    )
     if solid.status().name != "NoError":
-        raise ValueError(f"the outline could not be extruded: {solid.status().name}")
+        raise ValueError(f"the relief surface is not a closed solid: {solid.status().name}")
+    return solid
+
+
+def _as_mesh(solid: Manifold, shape: Shape2D, record: dict[str, Any]) -> Mesh:
+    if solid.status().name != "NoError":
+        raise ValueError(f"the outline could not be made into a part: {solid.status().name}")
     triangles = solid.to_mesh()
     vertices = np.asarray(triangles.vert_properties, dtype=np.float64)[:, :3]
     faces = np.asarray(triangles.tri_verts, dtype=np.int64)
-    record = provenance_record(
-        "extrude",
-        {"thickness_mm": thickness_mm},
-        input_provenance={"shape": shape.provenance},
-    )
     return Mesh(vertices, faces, dict(shape.recipe), record)
 
 
@@ -106,10 +231,12 @@ def check_mesh(mesh: Mesh) -> MeshCheck:
     keys = directed[:, 0] * count + directed[:, 1]
     reverse = directed[:, 1] * count + directed[:, 0]
     unique_keys, multiplicity = np.unique(keys, return_counts=True)
+    shared = count - len(np.unique(mesh.vertices.astype(np.float32), axis=0))
     closed = bool(
         (multiplicity == 1).all()
         and np.isin(reverse, unique_keys).all()
         and len(unique_keys) == len(keys)
+        and shared == 0
     )
     corners = mesh.vertices[faces]
     volume = (
@@ -118,7 +245,7 @@ def check_mesh(mesh: Mesh) -> MeshCheck:
     )
     extent = mesh.vertices.max(axis=0) - mesh.vertices.min(axis=0)
     return MeshCheck(
-        closed, volume, (float(extent[0]), float(extent[1]), float(extent[2])), len(faces)
+        closed, shared, volume, (float(extent[0]), float(extent[1]), float(extent[2])), len(faces)
     )
 
 

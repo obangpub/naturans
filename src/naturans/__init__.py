@@ -23,7 +23,7 @@ from naturans.look import (
     palettes,
     save_render_settings,
 )
-from naturans.mesh import Mesh, MeshCheck, check_mesh, extrude
+from naturans.mesh import Mesh, MeshCheck, check_mesh, extrude, relief
 from naturans.presets import Preset, get_preset, presets
 from naturans.recipe import Recipe, load_recipe, save_recipe
 
@@ -59,6 +59,7 @@ __all__ = [
     "presets",
     "processes",
     "provenance",
+    "relief",
     "save_recipe",
     "save_render_settings",
     "sweep",
