@@ -42,6 +42,9 @@
    :members: save
 .. autofunction:: naturans.extrude
 .. autofunction:: naturans.relief
+.. autofunction:: naturans.engraving
+.. autoclass:: naturans.Engraving
+   :members: save, size_mm
 .. autofunction:: naturans.check_mesh
 .. autoclass:: naturans.MeshCheck
 ```

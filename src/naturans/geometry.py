@@ -14,8 +14,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+import ezdxf
 import numpy as np
 import tomli_w
+from ezdxf import colors, units
 from shapely import MultiPolygon, Polygon, affinity
 from shapely.geometry import Point
 
@@ -28,6 +30,7 @@ SVG_UNITS_PER_MM = 96.0 / 25.4
 SVG_MARGIN_MM = 2.0
 CUT_COLOR = "#FF0000"
 METADATA_NAMESPACE = "urn:naturans:metadata"
+DXF_CUT_LAYER = "CUT"
 
 
 @dataclass(frozen=True, eq=False)
@@ -54,11 +57,15 @@ class Shape2D:
         return right - left, top - bottom
 
     def save(self, path: str | Path) -> Path:
-        """Write the shape as an SVG for laser cutting; see write_svg."""
+        """Write the shape for laser cutting as SVG or DXF, by the suffix; see write_svg and
+        write_dxf."""
         path = Path(path)
-        if path.suffix != ".svg":
-            raise ValueError(f"{path}: shapes are saved as .svg")
-        write_svg(self, path)
+        if path.suffix == ".svg":
+            write_svg(self, path)
+        elif path.suffix == ".dxf":
+            write_dxf(self, path)
+        else:
+            raise ValueError(f"{path}: shapes are saved as .svg or .dxf")
         return path
 
 
@@ -176,6 +183,42 @@ def _polygons_with_holes(rings: list[np.ndarray]) -> list[Polygon]:
         Polygon(shell.exterior.coords, [hole for hole in interiors[index]])
         for index, shell in enumerate(shells)
     ]
+
+
+def write_dxf(shape: Shape2D, path: Path) -> None:
+    """Write a shape as a DXF for laser and CNC software: in millimeters, with every boundary
+    as a closed polyline on a layer named CUT, drawn in red.
+
+    DXF has no place for the recipe, so it goes in a sidecar file next to the drawing (see
+    write_sidecar)."""
+    document = ezdxf.new("R2010", units=units.MM)
+    document.layers.add(DXF_CUT_LAYER, color=colors.RED)
+    space = document.modelspace()
+    for polygon in shape.geometry.geoms:
+        for ring in (polygon.exterior, *polygon.interiors):
+            space.add_lwpolyline(
+                list(ring.coords)[:-1], close=True, dxfattribs={"layer": DXF_CUT_LAYER}
+            )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    document.saveas(path)
+    write_sidecar(path, shape.recipe, shape.provenance)
+
+
+def sidecar_path(path: Path) -> Path:
+    """The recipe file that goes with an exported file that cannot hold one."""
+    return path.with_name(path.name + ".recipe.toml")
+
+
+def write_sidecar(path: Path, recipe: dict[str, Any], provenance: dict[str, Any]) -> Path:
+    """Write the recipe for a file that cannot hold it, with the provenance record as comments.
+
+    The sidecar is an ordinary recipe file, so it regrows the crystal."""
+    comments = "".join(
+        f"# {line}\n" for line in ["provenance:", *json.dumps(provenance, indent=2).splitlines()]
+    )
+    sidecar = sidecar_path(path)
+    sidecar.write_bytes((comments + "\n" + tomli_w.dumps(recipe)).encode("utf-8"))
+    return sidecar
 
 
 def write_svg(shape: Shape2D, path: Path) -> None:

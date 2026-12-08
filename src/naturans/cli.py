@@ -11,6 +11,7 @@ from PIL import Image
 
 from naturans.api import as_recipe, fit, sweep, with_changes
 from naturans.cache import cache_info, clear_cache, grow_result
+from naturans.engraving import engraving
 from naturans.explore import (
     grow_gallery,
     perturbed_candidates,
@@ -92,11 +93,32 @@ def main() -> None:
     list_looks = commands.add_parser("looks", help="list the named looks")
     list_looks.set_defaults(run=_list_looks)
 
-    cut = commands.add_parser("outline", help="write the outline of a grown crystal as an SVG")
+    cut = commands.add_parser(
+        "outline", help="write the outline of a grown crystal as an SVG or DXF for cutting"
+    )
     cut.add_argument("result", type=Path, help="result or crystal file")
-    cut.add_argument("svg", type=Path)
+    cut.add_argument("svg", type=Path, help="outline file: .svg or .dxf")
     cut.add_argument("--diameter", type=float, required=True, help="tip-to-tip size in mm")
     cut.set_defaults(run=_outline)
+
+    engrave = commands.add_parser(
+        "engrave", help="write a grayscale depth map of a grown crystal for laser engraving"
+    )
+    engrave.add_argument("result", type=Path, help="result or crystal file")
+    engrave.add_argument("image", type=Path, help="depth map: .png, .tif, or .tiff")
+    engrave.add_argument("--diameter", type=float, required=True, help="tip-to-tip size in mm")
+    engrave.add_argument(
+        "--field",
+        choices=["height", "growth_time"],
+        default="height",
+        help="what the depth follows: crystal mass, or age with the oldest parts deepest",
+    )
+    engrave.add_argument("--pixel", type=float, default=0.1, help="pixel size in mm")
+    engrave.add_argument(
+        "--base", type=float, default=0.2, help="least depth on the crystal, 0 to 1"
+    )
+    engrave.add_argument("--bits", type=int, choices=[8, 16], default=8)
+    engrave.set_defaults(run=_engrave)
 
     list_processes = commands.add_parser("processes", help="list the process profiles")
     list_processes.set_defaults(run=_list_processes)
@@ -268,6 +290,22 @@ def _parse_vary(item: str) -> tuple[str, list[float]]:
         start, stop, count = text.split(":")
         return name, [float(value) for value in np.linspace(float(start), float(stop), int(count))]
     return name, [float(value) for value in text.split(",")]
+
+
+def _engrave(arguments: argparse.Namespace) -> None:
+    depth_map = engraving(
+        load_result(arguments.result),
+        arguments.diameter,
+        field=arguments.field,
+        pixel_mm=arguments.pixel,
+        base=arguments.base,
+    )
+    depth_map.save(arguments.image, bits=arguments.bits)
+    pixels = depth_map.depth.shape[0]
+    print(
+        f"{arguments.image}: {pixels} x {pixels} pixels, {depth_map.size_mm:g} mm square at "
+        f"{25.4 / arguments.pixel:g} dpi"
+    )
 
 
 def _outline(arguments: argparse.Namespace) -> None:

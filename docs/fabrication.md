@@ -1,6 +1,6 @@
 # Making things
 
-naturans prepares crystals for laser cutting and 3D printing. So far it traces the outline of a crystal, exports it for cutting, checks whether a process can make it at a given size, prepares it with reported changes when it cannot, and makes flat or relief parts for printing.
+naturans prepares crystals for laser cutting, laser engraving, and 3D printing. It traces the outline of a crystal and exports it for cutting, checks whether a process can make it at a given size, prepares it with reported changes when it cannot, makes flat or relief parts for printing, and writes depth maps for engraving.
 
 ## Outlines for cutting
 
@@ -13,7 +13,9 @@ flake.outline(90).save("dendrite.svg")
 naturans outline result.npz dendrite.svg --diameter 90
 ```
 
-The outline is traced on the lattice itself, so it keeps the exact sixfold symmetry of the crystal, and it is scaled so that the crystal measures the given diameter from tip to tip, with one branch pointing up. Enclosed holes become their own cut lines. The SVG is sized in millimeters at 96 units per inch, the convention of laser software, with every line in red, the usual color for cutting, and it carries the recipe and provenance of the crystal in its metadata.
+Saving with `.dxf` instead writes a DXF for laser and CNC software that prefers it: in millimeters, with every boundary a closed polyline on a layer named `CUT`, drawn in red.
+
+The outline is traced on the lattice itself, so it keeps the exact sixfold symmetry of the crystal, and it is scaled so that the crystal measures the given diameter from tip to tip, with one branch pointing up. Enclosed holes become their own cut lines. The SVG is sized in millimeters at 96 units per inch, the convention of laser software, with every line in red, the usual color for cutting, and it carries the recipe and provenance of the crystal in its metadata. DXF and STL files have no place for them, so they get a sidecar file next to them, such as `dendrite.dxf.recipe.toml`: an ordinary recipe that regrows the crystal, with the provenance record as comments at the top.
 
 ## Process profiles
 
@@ -118,4 +120,18 @@ naturans prepare result.npz ornament-relief.3mf --process fdm-0.4mm --diameter 9
 The part is 1.2 mm thick everywhere and up to 1.2 mm more on top. With `"height"`, the default, the top follows the crystal mass, relative to its 99th percentile over the crystal, as the renderer does, so ridges rise along the branches. With `"growth_time"`, the oldest parts are highest and the part rises toward its center. Area added in preparing the part, such as a frame or a loop, stays at the base thickness.
 
 The field is sampled once per lattice spacing, the resolution of the model, and interpolated within each lattice triangle; `resolution_mm` changes the spacing. The part is the outline extruded to the full height, cut by a closed solid whose top follows the field, so it is closed and manifold like the flat part. Detail finer than the nozzle or the layer height still prints, but softened.
+
+## Depth maps for engraving
+
+```python
+flake.engraving(90).save("dendrite-engraving.png")
+```
+
+```bash
+naturans engrave result.npz dendrite-engraving.png --diameter 90 [--field growth_time] [--pixel 0.1] [--bits 16]
+```
+
+A depth map is a grayscale image of the crystal at its physical size in which darker means deeper, as laser software in grayscale mode expects; the paper around the crystal stays white. The whole crystal is engraved at least to `base`, a fifth of the full depth by default, so that its outline shows, and deeper with the field, as in a relief: crystal mass by default, or `"growth_time"` for the oldest parts deepest.
+
+Pixels are 0.1 mm wide by default, 254 dots per inch, and the image records its resolution, so laser software places it at the right size. PNG files have 8 or 16 bits per pixel and TIFF files 16; both carry the recipe and provenance, and neither carries a color profile, since the gray levels are depths, not colors.
 

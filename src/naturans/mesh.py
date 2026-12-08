@@ -29,7 +29,7 @@ from manifold3d import CrossSection, Manifold
 from manifold3d import Mesh as ManifoldMesh
 from shapely.geometry.polygon import orient
 
-from naturans.geometry import METADATA_NAMESPACE, Shape2D
+from naturans.geometry import METADATA_NAMESPACE, Shape2D, write_sidecar
 from naturans.lattice import Viewport, resample_to_image
 from naturans.provenance import provenance_record
 from naturans.render import growth_time
@@ -56,7 +56,8 @@ class Mesh:
     provenance: dict[str, Any]
 
     def save(self, path: str | Path) -> Path:
-        """Write the mesh as STL or 3MF, by the suffix, after checking it (see check_mesh)."""
+        """Write the mesh as STL or 3MF, by the suffix, after checking it (see check_mesh). An
+        STL file cannot hold the recipe, so it gets a sidecar recipe file (see write_sidecar)."""
         path = Path(path)
         result = check_mesh(self)
         if not result.closed:
@@ -64,6 +65,7 @@ class Mesh:
         path.parent.mkdir(parents=True, exist_ok=True)
         if path.suffix == ".stl":
             write_stl(self, path)
+            write_sidecar(path, self.recipe, self.provenance)
         elif path.suffix == ".3mf":
             write_3mf(self, path)
         else:

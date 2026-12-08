@@ -16,6 +16,7 @@ from PIL import Image
 
 from naturans.cache import grow_result
 from naturans.config import GrowthConfig
+from naturans.engraving import Engraving, engraving
 from naturans.explore import perturbed_candidates
 from naturans.fabrication import (
     THIN_TOLERANCE,
@@ -77,6 +78,10 @@ class Specimen:
     def outline(self, diameter_mm: float) -> Shape2D:
         """The outline of the specimen, scaled to diameter_mm from tip to tip."""
         return outline(self.result, diameter_mm)
+
+    def engraving(self, diameter_mm: float, **options: Any) -> Engraving:
+        """A depth map for laser engraving at diameter_mm; see naturans.engraving.engraving."""
+        return engraving(self.result, diameter_mm, **options)
 
     def check(
         self,

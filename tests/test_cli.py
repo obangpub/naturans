@@ -321,3 +321,21 @@ def test_prepare_writes_a_relief_part(tmp_path, monkeypatch, capsys):
     loaded = trimesh.load(part_path, force="mesh")
     assert loaded.is_watertight
     assert loaded.extents[2] == pytest.approx(2.0, abs=1e-3)
+
+
+def test_engrave_and_outline_as_dxf(tmp_path, monkeypatch, capsys):
+    from PIL import Image
+
+    result_path = tmp_path / "fern.npz"
+    _run(monkeypatch, "grow", "fern-star", "--stop-radius", 100, "--output", result_path)
+    capsys.readouterr()
+    image_path = tmp_path / "fern.png"
+    _run(monkeypatch, "engrave", result_path, image_path, "--diameter", 60, "--bits", "16")
+    assert (
+        capsys.readouterr().out.strip()
+        == f"{image_path}: 640 x 640 pixels, 64 mm square at 254 dpi"
+    )
+    assert Image.open(image_path).mode == "I;16"
+    dxf_path = tmp_path / "fern.dxf"
+    _run(monkeypatch, "outline", result_path, dxf_path, "--diameter", 60)
+    assert dxf_path.is_file() and (tmp_path / "fern.dxf.recipe.toml").is_file()

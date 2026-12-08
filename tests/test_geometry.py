@@ -121,6 +121,30 @@ def test_svg_is_sized_in_millimeters_and_carries_the_recipe(specimen, tmp_path):
     assert record["input_provenance"]["result"]["operation"] == "grow"
 
 
-def test_shapes_save_only_as_svg(specimen, tmp_path):
-    with pytest.raises(ValueError, match=".svg"):
-        specimen.outline(50.0).save(tmp_path / "lace.dxf")
+def test_dxf_holds_every_ring_in_millimeters_with_a_recipe_sidecar(tmp_path):
+    import ezdxf
+    from shapely import Polygon
+
+    from naturans.geometry import DXF_CUT_LAYER, sidecar_path
+    from naturans.recipe import load_recipe
+
+    specimen = nat.grow("fern-star", stop_radius=100)
+    shape = specimen.prepare("fdm-0.4mm", 60.0, loop_hole_mm=3.0).prepared
+    path = shape.save(tmp_path / "part.dxf")
+    document = ezdxf.readfile(path)
+    assert document.units == ezdxf.units.MM
+    assert not document.audit().has_errors
+    rings = list(document.modelspace())
+    assert all(ring.dxftype() == "LWPOLYLINE" and ring.closed for ring in rings)
+    assert {ring.dxf.layer for ring in rings} == {DXF_CUT_LAYER}
+    expected = sum(1 + len(polygon.interiors) for polygon in shape.geometry.geoms)
+    assert len(rings) == expected
+    # outer rings minus holes: the loop has one hole, so the area must come out exactly
+    areas = sorted((Polygon(ring.get_points("xy")).area for ring in rings), reverse=True)
+    assert areas[0] - sum(areas[1:]) == pytest.approx(shape.area_mm2, rel=1e-9)
+
+    recipe = load_recipe(sidecar_path(path))
+    assert result_hash(nat.grow(recipe).result) == result_hash(specimen.result)
+    assert "# provenance:" in sidecar_path(path).read_text(encoding="utf-8")
+    with pytest.raises(ValueError, match=".svg or .dxf"):
+        shape.save(tmp_path / "part.pdf")

@@ -209,3 +209,14 @@ def test_meshes_with_vertices_at_one_position_are_refused(part, tmp_path):
     assert measured.shared_positions == 1 and not measured.closed
     with pytest.raises(ValueError, match="not closed"):
         split.save(tmp_path / "split.stl")
+
+
+def test_stl_gets_a_recipe_sidecar_and_3mf_does_not(part, specimen, tmp_path):
+    from naturans.geometry import sidecar_path
+    from naturans.recipe import load_recipe
+
+    stl = part.mesh(2.4).save(tmp_path / "part.stl")
+    recipe = load_recipe(sidecar_path(stl))
+    assert result_hash(nat.grow(recipe).result) == result_hash(specimen.result)
+    three_mf = part.mesh(2.4).save(tmp_path / "part.3mf")
+    assert not sidecar_path(three_mf).exists()
