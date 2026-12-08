@@ -81,7 +81,7 @@ The fixes are applied in this order, each only when asked for:
 | Fix | What it does |
 | ------- | ------------- |
 | `prune_mm` | Removes narrow spurs shorter than the given length: parts narrower than the narrowest feature, at least as long as it, that touch the sturdy body in one place only, such as thin tips. Narrow necks, which hold a branch to the body at both ends of the narrow part, are kept, so no branch is cut off |
-| `thicken` | Widens the parts that remain too narrow by the smallest amount, in ten steps up to half the narrowest feature, that lets the check pass, and fills the gaps narrower than the smallest hole that the widening closes off. `"uniform"` (the default) widens every narrow part by the same amount; `"tapered"` widens older parts more than young tips, by growth time |
+| `thicken` | Widens the parts that remain too narrow by the smallest amount, in ten steps up to half the narrowest feature, that lets the check pass, and fills the gaps narrower than the smallest hole that the widening closes off. A design that already passes is left as it is. `"uniform"` (the default) widens every narrow part by the same amount; `"tapered"` widens older parts more than young tips, by growth time |
 | `frame_mm` | Adds a ring of the given width through the tips |
 | `loop_hole_mm` | Adds a hanging loop with a hole of the given diameter on top |
 

@@ -299,8 +299,9 @@ def prepare(
     kept, and so are the slivers at the corners of the outline. thicken widens the remaining
     narrow parts by the smallest of ten steps, up to half the narrowest feature, that lets the
     check pass, and fills the holes narrower than the smallest hole that the widening closes
-    off; "tapered" widens each part in proportion to 1 + taper (1/2 - t), where t is its growth
-    time from 0 to 1, so that older parts are widened more than young tips. frame_mm adds a
+    off, and leaves a shape that already passes as it is; "tapered" widens each part in
+    proportion to 1 + taper (1/2 - t), where t is its growth time from 0 to 1, so that older
+    parts are widened more than young tips. frame_mm adds a
     ring of that width through the tips, and loop_hole_mm a hanging loop with a hole of that
     diameter on the top tip. The original result and outline are never changed.
     """
@@ -329,7 +330,11 @@ def prepare(
             )
             geometry = _as_multipolygon(pruned)
 
-    if thicken is not None:
+    # a shape the process can already make is left as it is
+    if (
+        thicken is not None
+        and not check(_with_shape(original, geometry), process, thin_tolerance).passed
+    ):
         thin = _polygons(geometry.difference(_opened(geometry, radius)))
         if thin:
             weights = np.ones(len(thin))

@@ -196,3 +196,10 @@ def test_prepared_parts_save_with_their_record_and_a_comparison(fern, tmp_path):
     red = (image[..., 0] == 214) & (image[..., 1] == 39)
     gray = (image[..., 0] == 200) & (image[..., 1] == 200)
     assert red.any() and gray.any()
+
+
+def test_a_design_that_already_passes_is_not_thickened():
+    found = nat.fit("fern-star", "fdm-0.4mm", 90.0)
+    part = found.specimen.prepare("fdm-0.4mm", 90.0, loop_hole_mm=3.0)
+    assert part.before.passed and part.after.passed
+    assert [change.operation for change in part.changes] == ["loop"]
