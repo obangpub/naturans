@@ -141,7 +141,7 @@ def grow_gallery(
     return sheet_path
 
 
-_SYMBOLS = {
+SYMBOLS = {
     "rho": "ρ",
     "beta": "β",
     "alpha": "α",
@@ -228,7 +228,7 @@ def _specimen_label(specimen: Any, descriptors: Descriptors, shown: Sequence[str
             value = model.numerics.stop_radius
         else:
             value = getattr(model.parameters, name)
-        values.append(f"{_SYMBOLS[name]} {value:g}")
+        values.append(f"{SYMBOLS[name]} {value:g}")
     return [
         specimen.name,
         "  ".join(values),

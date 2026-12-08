@@ -26,6 +26,8 @@ from naturans.presets import get_preset, presets
 from naturans.recipe import growth_config, load_recipe, load_recipe_list, save_recipe
 from naturans.render import read_image_provenance, render_quicklook, save_render
 from naturans.results import load_result, save_result
+from naturans.studio import DEFAULT_PORT
+from naturans.studio import run as run_studio
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +124,13 @@ def main() -> None:
     )
     engrave.add_argument("--bits", type=int, choices=[8, 16], default=8)
     engrave.set_defaults(run=_engrave)
+
+    studio = commands.add_parser("studio", help="open naturans studio in the web browser")
+    studio.add_argument("--port", type=int, default=DEFAULT_PORT)
+    studio.add_argument(
+        "--no-browser", action="store_true", help="start the studio without opening a browser"
+    )
+    studio.set_defaults(run=_studio)
 
     list_processes = commands.add_parser("processes", help="list the process profiles")
     list_processes.set_defaults(run=_list_processes)
@@ -332,6 +341,10 @@ def _engrave(arguments: argparse.Namespace) -> None:
         f"{arguments.image}: {pixels} x {pixels} pixels, {depth_map.size_mm:g} mm square at "
         f"{25.4 / arguments.pixel:g} dpi"
     )
+
+
+def _studio(arguments: argparse.Namespace) -> None:
+    run_studio(port=arguments.port, show=not arguments.no_browser)
 
 
 def _outline(arguments: argparse.Namespace) -> None:

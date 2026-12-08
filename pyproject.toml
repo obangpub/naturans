@@ -23,12 +23,16 @@ dependencies = [
     "uharfbuzz>=0.57.0",
 ]
 
+[project.optional-dependencies]
+studio = ["nicegui>=4.1,<5"]
+
 [project.scripts]
 naturans = "naturans.cli:main"
 
 [dependency-groups]
 dev = [
     "lxml>=5.3",
+    "nicegui>=4.1,<5",
     "networkx>=3.4",
     "pypng>=0.20220715",
     "pytest>=8.3",
