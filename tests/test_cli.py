@@ -3,6 +3,7 @@ import logging
 import sys
 
 import numpy as np
+import pytest
 from PIL import Image
 
 from naturans.cli import main
@@ -257,3 +258,38 @@ def test_prepare_writes_the_part_its_report_and_a_comparison(tmp_path, monkeypat
     assert lines[-3] == "After: can be made."
     assert lines[-2:] == [str(svg_path), str(comparison)]
     assert svg_path.is_file() and comparison.is_file()
+
+
+def test_prepare_writes_a_printable_part(tmp_path, monkeypatch, capsys):
+    import trimesh
+
+    result_path = tmp_path / "fern.npz"
+    _run(monkeypatch, "grow", "fern-star", "--stop-radius", 100, "--output", result_path)
+    part_path = tmp_path / "fern.3mf"
+    _run(
+        monkeypatch,
+        "prepare",
+        result_path,
+        part_path,
+        "--process",
+        "fdm-0.4mm",
+        "--diameter",
+        60,
+        "--thickness",
+        2.4,
+        "--loop",
+        3,
+    )
+    assert capsys.readouterr().out.splitlines()[-1] == str(part_path)
+    assert trimesh.load(part_path, force="mesh").is_watertight
+    with pytest.raises(SystemExit, match="needs --thickness"):
+        _run(
+            monkeypatch,
+            "prepare",
+            result_path,
+            tmp_path / "x.stl",
+            "--process",
+            "fdm-0.4mm",
+            "--diameter",
+            60,
+        )

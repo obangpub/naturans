@@ -37,7 +37,12 @@
 .. autoclass:: naturans.Process
 .. autoclass:: naturans.FabricationCheck
 .. autoclass:: naturans.Part
-   :members: report, save, save_comparison
+   :members: report, save, save_comparison, mesh
+.. autoclass:: naturans.Mesh
+   :members: save
+.. autofunction:: naturans.extrude
+.. autofunction:: naturans.check_mesh
+.. autoclass:: naturans.MeshCheck
 ```
 
 ## Presets, recipes, and looks

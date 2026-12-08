@@ -1,6 +1,6 @@
 # Making things
 
-naturans prepares crystals for laser cutting and 3D printing. So far it traces the outline of a crystal, exports it for cutting, checks whether a process can make it at a given size, and prepares it with reported changes when it cannot; extruded and relief parts for printing come next.
+naturans prepares crystals for laser cutting and 3D printing. So far it traces the outline of a crystal, exports it for cutting, checks whether a process can make it at a given size, prepares it with reported changes when it cannot, and extrudes it into a flat part for printing; relief parts come next.
 
 ## Outlines for cutting
 
@@ -86,3 +86,18 @@ The fixes are applied in this order, each only when asked for:
 The original crystal and its outline are never changed. The report lists the check before and after and every change with the area it added or removed, and the saved SVG carries the same list in its record. The comparison image shows the original in gray, area added in red, and area removed in blue.
 
 How much a design changes depends on how far it is from what the process can make. At 90 mm on FDM with a 0.4 mm nozzle, `lace` needs so much thickening that its delicate branches become noticeably heavier; growing it smaller with `fit`, or choosing a finer process such as resin, may suit it better.
+
+## Printed parts
+
+A prepared outline extruded to a thickness is a flat ornament, ready for a slicer:
+
+```python
+part = flake.prepare("fdm-0.4mm", 90, loop_hole_mm=3)
+part.mesh(2.4).save("ornament.3mf")
+```
+
+```bash
+naturans prepare result.npz ornament.3mf --process fdm-0.4mm --diameter 90 --thickness 2.4 --loop 3
+```
+
+The mesh is built with the manifold3d library, whose results are closed and manifold by construction, and it is checked again before it is written: every edge must join exactly two triangles that meet it in opposite directions, so the part has no gaps or loose faces. The part lies on the build plate, centered, with one branch along +y. A 3MF file records its unit, millimeters, and carries the recipe and the provenance of the whole chain, from the growth through the outline and the fixes to the extrusion; an STL file holds only the triangles, also in millimeters. The same part always gives the same file.

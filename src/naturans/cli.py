@@ -119,10 +119,13 @@ def main() -> None:
     fit_command.set_defaults(run=_fit)
 
     prepare_command = commands.add_parser(
-        "prepare", help="prepare a grown crystal for a process and write it as an SVG"
+        "prepare", help="prepare a grown crystal for a process: SVG to cut, STL or 3MF to print"
     )
     prepare_command.add_argument("result", type=Path, help="result or crystal file")
-    prepare_command.add_argument("svg", type=Path)
+    prepare_command.add_argument("output", type=Path, help="part file: .svg, .stl, or .3mf")
+    prepare_command.add_argument(
+        "--thickness", type=float, help="part thickness in mm, for .stl and .3mf"
+    )
     prepare_command.add_argument("--process", required=True, help="process profile id")
     prepare_command.add_argument("--diameter", type=float, required=True, help="tip to tip, mm")
     prepare_command.add_argument("--prune", type=float, help="remove narrow spurs shorter, mm")
@@ -313,9 +316,14 @@ def _prepare(arguments: argparse.Namespace) -> None:
         frame_mm=arguments.frame,
         loop_hole_mm=arguments.loop,
     )
-    part.save(arguments.svg)
+    if arguments.output.suffix in (".stl", ".3mf"):
+        if arguments.thickness is None:
+            raise SystemExit(f"{arguments.output}: a printed part needs --thickness")
+        part.mesh(arguments.thickness).save(arguments.output)
+    else:
+        part.save(arguments.output)
     print(part.report())
-    print(arguments.svg)
+    print(arguments.output)
     if arguments.comparison:
         print(part.save_comparison(arguments.comparison))
 

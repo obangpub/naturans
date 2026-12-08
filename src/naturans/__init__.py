@@ -23,6 +23,7 @@ from naturans.look import (
     palettes,
     save_render_settings,
 )
+from naturans.mesh import Mesh, MeshCheck, check_mesh, extrude
 from naturans.presets import Preset, get_preset, presets
 from naturans.recipe import Recipe, load_recipe, save_recipe
 
@@ -31,6 +32,8 @@ __all__ = [
     "Descriptors",
     "FabricationCheck",
     "Fit",
+    "Mesh",
+    "MeshCheck",
     "Part",
     "Process",
     "Recipe",
@@ -39,8 +42,10 @@ __all__ = [
     "Shape2D",
     "Specimen",
     "Sweep",
+    "check_mesh",
     "describe",
     "explore",
+    "extrude",
     "fit",
     "get_process",
     "get_look",

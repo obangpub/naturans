@@ -29,6 +29,7 @@ from shapely import MultiPolygon, Point, Polygon, unary_union
 from shapely import buffer as shapely_buffer
 
 from naturans.geometry import ROW_HEIGHT, Shape2D, outline
+from naturans.mesh import Mesh, extrude
 from naturans.provenance import provenance_record
 from naturans.render import growth_time
 from naturans.results import FieldResult
@@ -222,6 +223,10 @@ class Part:
     def save(self, path: str | Path) -> Path:
         """Write the prepared outline as an SVG for cutting, with the report in its record."""
         return self.prepared.save(path)
+
+    def mesh(self, thickness_mm: float) -> Mesh:
+        """The prepared outline extruded to a flat part thickness_mm thick, for printing."""
+        return extrude(self.prepared, thickness_mm)
 
     def save_comparison(self, path: str | Path, size: int = 1200) -> Path:
         """A PNG of the original in gray, area added in red, and area removed in blue."""
