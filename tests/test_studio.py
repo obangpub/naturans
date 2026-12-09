@@ -139,18 +139,20 @@ def test_gallery_varies_the_design_and_refines_around_favorites():
         _element(user, "count").value = 4
         _element(user, "gallery_radius").value = 30
         user.find(marker="vary").click()
-        await user.should_see("Round 1: 4 crystals", retries=900)
-        assert _cards(user) == ["lace", "lace-01", "lace-02", "lace-03"]
+        await user.should_see("Round 1 (from the Grow tab): 4 crystals", retries=900)
+        assert _cards(user) == ["lace", "lace-r1-01", "lace-r1-02", "lace-r1-03"]
         assert not _element(user, "refine").enabled
 
-        user.find(marker="thumbnail-lace-02").click()
-        await user.should_see("Round 1: 1 favorite of 4 crystals")
+        user.find(marker="thumbnail-lace-r1-02").click()
+        await user.should_see("Round 1 (from the Grow tab): 4 crystals; 1 favorite")
         assert _element(user, "refine").enabled
         user.find(marker="refine").click()
-        await user.should_see("Round 2: 4 crystals", retries=900)
+        await user.should_see("Round 2 (from round 1): 4 crystals", retries=900)
         # the favorite comes first among its own variations, and stays a favorite
-        assert _cards(user) == ["lace-02", "lace-02-01", "lace-02-02", "lace-02-03"]
-        assert "ring-4" in _element(user, "card-lace-02").classes
+        assert _cards(user) == ["lace-r1-02", "lace-r2-01", "lace-r2-02", "lace-r2-03"]
+        # favorites belong to the round they were chosen in
+        assert "ring-4" not in _element(user, "card-lace-r1-02").classes
+        assert not _element(user, "refine").enabled
 
     _in_studio(scenario)
 
@@ -162,9 +164,9 @@ def test_gallery_opens_a_variation_in_the_grow_tab():
         _element(user, "count").value = 2
         _element(user, "gallery_radius").value = 30
         user.find(marker="vary").click()
-        await user.should_see("Round 1: 2 crystals", retries=900)
-        user.find(marker="open-lace-01").click()
-        await user.should_see("Design: lace-01")
+        await user.should_see("Round 1 (from the Grow tab): 2 crystals", retries=900)
+        user.find(marker="open-lace-r1-01").click()
+        await user.should_see("Design: lace-r1-01")
         # the same variation as explore makes with the round's seed
         variation = explore("lace", count=2, seed=1, stop_radius=30)[1]
         for name, value in dataclasses.asdict(variation.recipe.model.parameters).items():
@@ -179,19 +181,60 @@ def test_gallery_shows_stalled_variations_where_they_stalled_and_opens_them_in_f
         _element(user, "count").value = 4
         _element(user, "gallery_radius").value = 30
         user.find(marker="vary").click()
-        await user.should_see("Round 1: 4 crystals", retries=900)
-        user.find(marker="thumbnail-lace-03").click()
+        await user.should_see("Round 1 (from the Grow tab): 4 crystals", retries=900)
+        user.find(marker="thumbnail-lace-r1-03").click()
         _element(user, "count").value = 6
         user.find(marker="refine").click()
-        # two variations of lace-03 stall at 29 sites, even with the full 100000 steps
-        await user.should_see("Round 2: 6 crystals, 2 stalled", retries=900)
-        await user.should_see("lace-03-01, stalled at 29 sites")
-        user.find(marker="open-lace-03-01").click()
-        await user.should_see("Design: lace-03-01")
+        # two variations of lace-r1-03 stall at 29 sites, even with the full 100000 steps
+        await user.should_see("Round 2 (from round 1): 6 crystals, 2 stalled", retries=900)
+        await user.should_see("lace-r2-01, stalled at 29 sites")
+        user.find(marker="open-lace-r2-01").click()
+        await user.should_see("Design: lace-r2-01")
 
     studio = _in_studio(scenario)
     full_budget = get_preset("lace").recipe.model.numerics.max_steps
     assert studio.growing.base.model.numerics.max_steps == full_budget
+
+
+def test_gallery_keeps_every_round_and_refines_from_an_earlier_one(monkeypatch):
+    from naturans.studio import app
+
+    async def scenario(user):
+        _element(user, "count").value = 3
+        _element(user, "gallery_radius").value = 30
+        user.find(marker="vary").click()
+        await user.should_see("Round 1 (from the Grow tab): 3 crystals", retries=900)
+        user.find(marker="thumbnail-lace-r1-01").click()
+        user.find(marker="refine").click()
+        await user.should_see("Round 2 (from round 1): 3 crystals", retries=900)
+        user.find(marker="thumbnail-lace-r2-02").click()
+        user.find(marker="refine").click()
+        await user.should_see("Round 3 (from round 2): 3 crystals", retries=900)
+        assert _cards(user) == ["lace-r2-02", "lace-r3-01", "lace-r3-02"]
+
+        # going back shows round 1 as it was, with its favorite, and grows nothing
+        def fail(*args, **options):
+            raise AssertionError("an earlier round was grown again")
+
+        monkeypatch.setattr(app, "explore", fail)
+        user.find(marker="round-1").click()
+        await user.should_see("Round 1 (from the Grow tab): 3 crystals; 1 favorite")
+        assert _cards(user) == ["lace", "lace-r1-01", "lace-r1-02"]
+        assert "ring-4" in _element(user, "card-lace-r1-01").classes
+        monkeypatch.undo()
+
+        # refining from round 1 in another direction adds round 4 and keeps rounds 2 and 3
+        user.find(marker="thumbnail-lace-r1-01").click()
+        user.find(marker="thumbnail-lace-r1-02").click()
+        user.find(marker="refine").click()
+        await user.should_see("Round 4 (from round 1): 3 crystals", retries=900)
+        assert _cards(user)[0] == "lace-r1-02"
+        for number in (1, 2, 3, 4):
+            assert user.find(marker=f"round-{number}").elements
+        user.find(marker="round-3").click()
+        assert _cards(user) == ["lace-r2-02", "lace-r3-01", "lace-r3-02"]
+
+    _in_studio(scenario)
 
 
 def test_stop_ends_a_growth_promptly_and_caches_nothing():
@@ -201,17 +244,18 @@ def test_stop_ends_a_growth_promptly_and_caches_nothing():
     async def scenario(user):
         # a size no other test grows, large enough to take several seconds
         _element(user, "stop_radius").value = 260
-        assert not _element(user, "stop").enabled
+        await user.should_not_see(marker="stop")
         user.find(marker="grow").click()
         await user.should_see("Growing...")
         await asyncio.sleep(0.5)
-        assert _element(user, "stop").enabled
+        assert _element(user, "stop").enabled and _element(user, "stop").visible
         user.find(marker="stop").click()
         started = time.perf_counter()
         await user.should_see("Stopped at tip radius", retries=100)
         # chunks of steps take about a tenth of a second
         assert time.perf_counter() - started < 1.0
-        assert _element(user, "grow").enabled and not _element(user, "stop").enabled
+        assert _element(user, "grow").enabled
+        await user.should_not_see(marker="stop")
         await user.should_not_see("Grown.")
 
     _in_studio(scenario)
@@ -231,7 +275,8 @@ def test_stop_ends_a_gallery_round_and_keeps_what_has_grown():
         await user.should_see("stopped after", retries=200)
         shown = _cards(user)
         assert 2 <= len(shown) < 8 and shown[0] == "lace"
-        assert _element(user, "vary").enabled and not _element(user, "gallery_stop").enabled
+        assert _element(user, "vary").enabled
+        await user.should_not_see(marker="gallery_stop")
 
     _in_studio(scenario)
 

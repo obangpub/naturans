@@ -6,7 +6,10 @@ allow without freezing the page; results are handed to the page through lists th
 on the page drains, so that interface elements are only changed by the page itself.
 """
 
-from dataclasses import asdict, dataclass, replace
+import base64
+import io
+import re
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any
 
 from nicegui import run, ui
@@ -115,6 +118,8 @@ class GrowingScreen:
                     self.grow_button = ui.button("Grow", on_click=self.grow).mark("grow")
                     self.stop_button = ui.button("Stop", on_click=self.stop, color="negative")
                     self.stop_button.mark("stop").disable()
+                    # shown only while growing, since a disabled red button still looks active
+                    self.stop_button.set_visibility(False)
                 self.bar = ui.linear_progress(value=0.0, show_value=False).props("instant-feedback")
                 self.status = ui.label("").mark("status")
             with ui.column().classes("items-center"):
@@ -156,6 +161,7 @@ class GrowingScreen:
         target = recipe.model.numerics.stop_radius
         self.grow_button.disable()
         self.stop_button.enable()
+        self.stop_button.set_visibility(True)
         self.stop_requested = False
         progress = self.progress = Progress(running=True)
         self.status.text = "Growing..."
@@ -179,6 +185,7 @@ class GrowingScreen:
             progress.running = False
             self.grow_button.enable()
             self.stop_button.disable()
+            self.stop_button.set_visibility(False)
         self.preview.set_source(image)
         result = self.specimen.result
         self.status.text = "Grown."
@@ -197,18 +204,58 @@ class GrowingScreen:
         self.bar.value = self.progress.fraction if self.progress.running else 0.0
 
 
+@dataclass
+class GalleryEntry:
+    """A crystal in a gallery round: its recipe, with the design's full step budget, its
+    thumbnail as a PNG data URI, and the tip radius it reached."""
+
+    name: str
+    recipe: Recipe
+    thumbnail: str
+    reached: int
+
+
+@dataclass
+class GalleryRound:
+    """One round of the gallery: the crystals grown, where they came from, and the
+    favorites chosen among them."""
+
+    number: int
+    source: str
+    target: int
+    count: int
+    entries: list[GalleryEntry] = field(default_factory=list)
+    favorites: dict[str, Recipe] = field(default_factory=dict)
+    stopped: bool = False
+
+    def summary(self) -> str:
+        grown = len(self.entries)
+        text = f"Round {self.number} (from {self.source}): "
+        text += (
+            f"stopped after {grown} of {self.count} crystals"
+            if self.stopped
+            else (f"{grown} crystals")
+        )
+        stalled = sum(entry.reached < self.target for entry in self.entries)
+        if stalled:
+            text += f", {stalled} stalled"
+        chosen = len(self.favorites)
+        if chosen:
+            text += f"; {chosen} favorite{'' if chosen == 1 else 's'}"
+        return text
+
+
 class GalleryScreen:
-    """Grow variations of the current design, choose favorites, and refine around them."""
+    """Grow variations of the current design, choose favorites, and refine around them,
+    over as many rounds as wanted. Every round stays in the history, so an earlier one can
+    be shown again, and refined in another direction, without growing anything again."""
 
     def __init__(self, studio: Studio) -> None:
         self.studio = studio
-        self.favorites: dict[str, Recipe] = {}
+        self.rounds: list[GalleryRound] = []
+        self.shown: GalleryRound | None = None
         self.cards: dict[str, Any] = {}
-        self.arrived: list[tuple[Specimen, Recipe, Image.Image]] = []
-        self.round = 0
-        self.stalled = 0
-        self.target = GALLERY_RADIUS
-        self.expected = 1
+        self.arrived: list[GalleryEntry] = []
         self.running = False
         self.stop_requested = False
 
@@ -231,6 +278,8 @@ class GalleryScreen:
             self.refine_button.mark("refine").disable()
             self.stop_button = ui.button("Stop", on_click=self.stop, color="negative")
             self.stop_button.mark("gallery_stop").disable()
+            self.stop_button.set_visibility(False)
+        self.history = ui.row().classes("items-center gap-1").mark("history")
         self.bar = ui.linear_progress(value=0.0, show_value=False).props("instant-feedback")
         self.status = ui.label("").mark("gallery_status")
         self.grid = ui.grid(columns=4).classes("gap-3").mark("gallery")
@@ -242,32 +291,33 @@ class GalleryScreen:
         except (ValidationError, TypeError, ValueError) as error:
             ui.notify(error_message(error), type="negative", multi_line=True)
             return
-        self.favorites.clear()
-        await self.grow_round([design])
+        await self.grow_round([design], "the Grow tab")
 
     async def refine(self) -> None:
-        await self.grow_round(list(self.favorites.values()))
+        if self.shown is None:
+            return
+        around = list(self.shown.favorites.values())
+        await self.grow_round(around, f"round {self.shown.number}")
 
-    async def grow_round(self, around: list[Recipe]) -> None:
-        """Grow a round of variations, shared out among the designs in around, each of
-        which comes first among its own variations."""
+    async def grow_round(self, around: list[Recipe], source: str) -> None:
+        """Grow a new round of variations, shared out among the designs in around, each of
+        which comes first among its own variations and keeps its name. The new crystals are
+        named after the round, so names stay short however many rounds there are. Favorites
+        belong to the round they were chosen in, so a new round starts with none."""
         count, spread, radius = int(self.count.value), float(self.spread.value), self.radius.value
         shares = [
             count // len(around) + (index < count % len(around)) for index in range(len(around))
         ]
-        self.round += 1
-        self.grid.clear()
-        self.cards.clear()
+        number = len(self.rounds) + 1
+        this_round = GalleryRound(number, source, int(radius), count)
+        self.rounds.append(this_round)
+        self.show(this_round)
         self.arrived.clear()
-        self.stalled = 0
-        self.target = int(radius)
-        self.expected = count
         self.running = True
         self.stop_requested = False
-        self.vary_button.disable()
-        self.refine_button.disable()
-        self.stop_button.enable()
-        self.status.text = f"Round {self.round}: growing..."
+        self.update_controls()
+        self.status.text = f"Round {number} (from {source}): growing..."
+        made = 0
 
         def check(*_: Any) -> None:
             if self.stop_requested:
@@ -278,14 +328,26 @@ class GalleryScreen:
                 if share == 0:
                     continue
                 full_steps = design.model.numerics.max_steps
+                stem = _stem(design.name)
 
                 def report(
-                    number: int, total: int, specimen: Specimen, full_steps: int = full_steps
+                    position: int,
+                    total: int,
+                    specimen: Specimen,
+                    full_steps: int = full_steps,
+                    stem: str = stem,
                 ) -> None:
+                    nonlocal made
                     # the step cap was for the gallery only: opening or refining a variation
                     # gives it the design's full budget again
                     recipe = _with_max_steps(specimen.recipe, full_steps)
-                    self.arrived.append((specimen, recipe, _render(specimen, THUMBNAIL_SIZE)))
+                    if position > 1:
+                        made += 1
+                        recipe = replace(recipe, name=f"{stem}-r{number}-{made:02d}")
+                    picture = _data_uri(_render(specimen, THUMBNAIL_SIZE))
+                    self.arrived.append(
+                        GalleryEntry(recipe.name, recipe, picture, round(specimen.result.extent))
+                    )
                     check()
 
                 sized = with_changes(design, stop_radius=int(radius))
@@ -296,50 +358,56 @@ class GalleryScreen:
                     _with_max_steps(sized, cap),
                     count=share,
                     spread=spread,
-                    seed=self.round,
+                    seed=number,
                     progress=report,
                     growth_progress=check,
                 )
         except Stopped:
-            pass
+            this_round.stopped = True
         except (ValidationError, ValueError) as error:
             ui.notify(error_message(error), type="negative", multi_line=True)
         finally:
             self.running = False
-            self.vary_button.enable()
-            self.stop_button.disable()
         self.show_arrivals()
-        stalled = f", {self.stalled} stalled" if self.stalled else ""
-        if self.stop_requested:
-            self.status.text = (
-                f"Round {self.round}: stopped after {len(self.cards)} of {count} crystals{stalled}"
-            )
-        else:
-            self.status.text = f"Round {self.round}: {len(self.cards)} crystals{stalled}"
-        self.update_refine()
+        self.status.text = this_round.summary()
+        self.update_controls()
 
     def stop(self) -> None:
-        """Ask the round to stop; the crystals already grown stay in the gallery."""
+        """Ask the round to stop; the crystals already grown stay in it."""
         self.stop_requested = True
         self.stop_button.disable()
-        self.status.text = f"Round {self.round}: stopping..."
+        self.status.text = "Stopping..."
+
+    def show(self, gallery_round: GalleryRound) -> None:
+        """Show a round, with its crystals and favorites, without growing anything."""
+        self.shown = gallery_round
+        self.grid.clear()
+        self.cards.clear()
+        for entry in gallery_round.entries:
+            self.add_card(entry)
+        self.status.text = gallery_round.summary()
+        self.update_controls()
 
     def show_arrivals(self) -> None:
         while self.arrived:
-            self.add_card(*self.arrived.pop(0))
-        self.bar.value = len(self.cards) / self.expected if self.running else 0.0
+            entry = self.arrived.pop(0)
+            if self.rounds:
+                self.rounds[-1].entries.append(entry)
+                if self.shown is self.rounds[-1]:
+                    self.add_card(entry)
+        growing = self.rounds[-1] if self.rounds else None
+        self.bar.value = len(growing.entries) / growing.count if self.running and growing else 0.0
 
-    def add_card(self, specimen: Specimen, recipe: Recipe, image: Image.Image) -> None:
-        name = specimen.name
-        reached = specimen.result.extent
+    def add_card(self, entry: GalleryEntry) -> None:
+        name, recipe = entry.name, entry.recipe
+        assert self.shown is not None
         caption = name
-        if reached < self.target:
-            self.stalled += 1
-            caption = f"{name}, stalled at {reached:.0f} sites"
+        if entry.reached < self.shown.target:
+            caption = f"{name}, stalled at {entry.reached} sites"
         with self.grid:
             card = ui.card().classes("p-1").mark(f"card-{name}")
             with card:
-                picture = ui.image(image).classes("w-[240px] h-[240px] cursor-pointer")
+                picture = ui.image(entry.thumbnail).classes("w-[240px] h-[240px] cursor-pointer")
                 picture.mark(f"thumbnail-{name}")
                 with ui.row().classes("w-full items-center justify-between no-wrap"):
                     ui.label(caption).classes("text-caption").mark(f"caption-{name}")
@@ -348,29 +416,42 @@ class GalleryScreen:
                     ).props("flat dense").tooltip("Open in Grow").mark(f"open-{name}")
         picture.on("click", lambda: self.toggle(name, recipe))
         self.cards[name] = card
-        if name in self.favorites:
+        if name in self.shown.favorites:
             card.classes(add=FAVORITE_RING)
 
     def toggle(self, name: str, recipe: Recipe) -> None:
-        """Make a crystal a favorite, or no longer one."""
-        if name in self.favorites:
-            del self.favorites[name]
+        """Make a crystal a favorite of the round shown, or no longer one."""
+        if self.shown is None or self.running:
+            return
+        favorites = self.shown.favorites
+        if name in favorites:
+            del favorites[name]
             self.cards[name].classes(remove=FAVORITE_RING)
         else:
-            self.favorites[name] = recipe
+            favorites[name] = recipe
             self.cards[name].classes(add=FAVORITE_RING)
-        chosen = len(self.favorites)
-        self.status.text = (
-            f"Round {self.round}: {chosen} favorite{'' if chosen == 1 else 's'} of "
-            f"{len(self.cards)} crystals"
-        )
-        self.update_refine()
+        self.status.text = self.shown.summary()
+        self.update_controls()
 
-    def update_refine(self) -> None:
-        if self.favorites and not self.running:
-            self.refine_button.enable()
-        else:
-            self.refine_button.disable()
+    def update_controls(self) -> None:
+        """Enable what can be done now, and redraw the history of rounds."""
+        idle = not self.running
+        self.vary_button.set_enabled(idle)
+        self.stop_button.set_enabled(self.running and not self.stop_requested)
+        self.stop_button.set_visibility(self.running)
+        self.refine_button.set_enabled(idle and bool(self.shown and self.shown.favorites))
+        self.history.clear()
+        if not self.rounds:
+            return
+        with self.history:
+            ui.label("Rounds:").classes("text-caption mr-2")
+            for gallery_round in self.rounds:
+                button = ui.button(
+                    str(gallery_round.number),
+                    on_click=lambda gallery_round=gallery_round: self.show(gallery_round),
+                ).props("dense" if gallery_round is self.shown else "dense outline")
+                button.tooltip(gallery_round.summary()).mark(f"round-{gallery_round.number}")
+                button.set_enabled(idle)
 
 
 def field_input(field: FormField) -> Any:
@@ -405,6 +486,18 @@ def error_message(error: Exception) -> str:
 def _with_max_steps(recipe: Recipe, max_steps: int) -> Recipe:
     numerics = replace(recipe.model.numerics, max_steps=max_steps)
     return replace(recipe, model=replace(recipe.model, numerics=numerics))
+
+
+def _stem(name: str) -> str:
+    """A design's name without the round suffixes the gallery gives its variations."""
+    return re.sub(r"(-r\d+-\d+)+$", "", name)
+
+
+def _data_uri(image: Image.Image) -> str:
+    """A PNG data URI, the compact form in which the gallery keeps its thumbnails."""
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG", optimize=True)
+    return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
 def _render(specimen: Specimen, size: int) -> Image.Image:
