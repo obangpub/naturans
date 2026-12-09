@@ -141,7 +141,9 @@ def grow(
 
     seed replaces the recipe's seed. stop_radius grows the crystal to another size, with a
     domain DOMAIN_RATIO times as large. A result already in the cache is reused unless cache
-    is False (see cache.py). progress(step, tip_radius) is called while growing.
+    is False (see cache.py). progress(step, tip_radius) is called while growing, about ten
+    times a second; it may raise an exception to stop the growth, which then leaves grow
+    with nothing cached.
     """
     recipe = with_changes(as_recipe(source), seed=seed, stop_radius=stop_radius)
     return Specimen(recipe, grow_result(recipe, use_cache=cache, progress=progress))
@@ -178,18 +180,22 @@ def explore(
     seed: int = 0,
     stop_radius: int | None = None,
     progress: Callable[[int, int, Specimen], None] | None = None,
+    growth_progress: Callable[[int, int], None] | None = None,
 ) -> list[Specimen]:
     """Grow the base design and count - 1 random neighbors of it.
 
     Each neighbor multiplies ρ and the kinetic parameters by random factors up to exp(spread),
     drawn with the given seed, so the same call returns the same neighbors. progress(number,
-    count, specimen) is called after each one.
+    count, specimen) is called after each one, and growth_progress(step, tip_radius) while
+    each grows; either may raise an exception to stop, as in grow.
     """
     base = with_changes(as_recipe(around), stop_radius=stop_radius)
     specimens = []
     configs: list[GrowthConfig] = perturbed_candidates(growth_config(base), count, spread, seed)
     for number, config in enumerate(configs, start=1):
-        specimen = grow(recipe_from_growth_config(config, render=base.render))
+        specimen = grow(
+            recipe_from_growth_config(config, render=base.render), progress=growth_progress
+        )
         specimens.append(specimen)
         if progress is not None:
             progress(number, len(configs), specimen)

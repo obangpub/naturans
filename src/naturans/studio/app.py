@@ -43,6 +43,12 @@ class Progress:
 
     fraction: float = 0.0
     running: bool = False
+    step: int = 0
+    tip_radius: int = 0
+
+
+class Stopped(Exception):
+    """Raised from a progress callback, in the growing thread, when Stop is pressed."""
 
 
 class Studio:
@@ -79,6 +85,7 @@ class GrowingScreen:
     def __init__(self) -> None:
         self.inputs: dict[str, Any] = {}
         self.progress = Progress()
+        self.stop_requested = False
         self.specimen: Specimen | None = None
         self.base = get_preset(DEFAULT_PRESET).recipe
 
@@ -104,7 +111,10 @@ class GrowingScreen:
                 with ui.expansion("Advanced: physical parameters").classes("w-full"):
                     for field in form_fields(SnowCrystalParameters, SYMBOLS):
                         self.inputs[field.name] = field_input(field).mark(f"parameter-{field.name}")
-                self.grow_button = ui.button("Grow", on_click=self.grow).mark("grow")
+                with ui.row():
+                    self.grow_button = ui.button("Grow", on_click=self.grow).mark("grow")
+                    self.stop_button = ui.button("Stop", on_click=self.stop, color="negative")
+                    self.stop_button.mark("stop").disable()
                 self.bar = ui.linear_progress(value=0.0, show_value=False).props("instant-feedback")
                 self.status = ui.label("").mark("status")
             with ui.column().classes("items-center"):
@@ -145,18 +155,30 @@ class GrowingScreen:
             return
         target = recipe.model.numerics.stop_radius
         self.grow_button.disable()
-        self.progress = Progress(running=True)
+        self.stop_button.enable()
+        self.stop_requested = False
+        progress = self.progress = Progress(running=True)
         self.status.text = "Growing..."
 
         def report(step: int, tip_radius: int) -> None:
-            self.progress.fraction = min(tip_radius / target, 1.0)
+            progress.step, progress.tip_radius = step, tip_radius
+            progress.fraction = min(tip_radius / target, 1.0)
+            if self.stop_requested:
+                raise Stopped
 
         try:
             self.specimen = await run.io_bound(grow, recipe, progress=report)
             image = await run.io_bound(_render, self.specimen, PREVIEW_SIZE)
+        except Stopped:
+            self.status.text = (
+                f"Stopped at tip radius {progress.tip_radius} of {target} sites, "
+                f"after {progress.step} steps."
+            )
+            return
         finally:
-            self.progress.running = False
+            progress.running = False
             self.grow_button.enable()
+            self.stop_button.disable()
         self.preview.set_source(image)
         result = self.specimen.result
         self.status.text = "Grown."
@@ -164,6 +186,12 @@ class GrowingScreen:
             f"{self.specimen.name}: tip radius {result.extent:.0f} sites "
             f"after {result.duration} steps"
         )
+
+    def stop(self) -> None:
+        """Ask the growth to stop; it does at the end of the chunk of steps it is in."""
+        self.stop_requested = True
+        self.stop_button.disable()
+        self.status.text = "Stopping..."
 
     def show_progress(self) -> None:
         self.bar.value = self.progress.fraction if self.progress.running else 0.0
@@ -182,6 +210,7 @@ class GalleryScreen:
         self.target = GALLERY_RADIUS
         self.expected = 1
         self.running = False
+        self.stop_requested = False
 
     def build(self) -> None:
         with ui.row().classes("items-end gap-4"):
@@ -200,6 +229,8 @@ class GalleryScreen:
             self.vary_button.mark("vary")
             self.refine_button = ui.button("Refine around favorites", on_click=self.refine)
             self.refine_button.mark("refine").disable()
+            self.stop_button = ui.button("Stop", on_click=self.stop, color="negative")
+            self.stop_button.mark("gallery_stop").disable()
         self.bar = ui.linear_progress(value=0.0, show_value=False).props("instant-feedback")
         self.status = ui.label("").mark("gallery_status")
         self.grid = ui.grid(columns=4).classes("gap-3").mark("gallery")
@@ -232,9 +263,15 @@ class GalleryScreen:
         self.target = int(radius)
         self.expected = count
         self.running = True
+        self.stop_requested = False
         self.vary_button.disable()
         self.refine_button.disable()
+        self.stop_button.enable()
         self.status.text = f"Round {self.round}: growing..."
+
+        def check(*_: Any) -> None:
+            if self.stop_requested:
+                raise Stopped
 
         try:
             for design, share in zip(around, shares, strict=True):
@@ -249,9 +286,10 @@ class GalleryScreen:
                     # gives it the design's full budget again
                     recipe = _with_max_steps(specimen.recipe, full_steps)
                     self.arrived.append((specimen, recipe, _render(specimen, THUMBNAIL_SIZE)))
+                    check()
 
                 sized = with_changes(design, stop_radius=int(radius))
-                grown = await run.io_bound(grow, sized)
+                grown = await run.io_bound(grow, sized, progress=check)
                 cap = min(full_steps, STALL_FACTOR * grown.result.duration)
                 await run.io_bound(
                     explore,
@@ -260,16 +298,31 @@ class GalleryScreen:
                     spread=spread,
                     seed=self.round,
                     progress=report,
+                    growth_progress=check,
                 )
+        except Stopped:
+            pass
         except (ValidationError, ValueError) as error:
             ui.notify(error_message(error), type="negative", multi_line=True)
         finally:
             self.running = False
             self.vary_button.enable()
+            self.stop_button.disable()
         self.show_arrivals()
-        stalled = f", {self.stalled} stopped short" if self.stalled else ""
-        self.status.text = f"Round {self.round}: {len(self.cards)} crystals{stalled}"
+        stalled = f", {self.stalled} stalled" if self.stalled else ""
+        if self.stop_requested:
+            self.status.text = (
+                f"Round {self.round}: stopped after {len(self.cards)} of {count} crystals{stalled}"
+            )
+        else:
+            self.status.text = f"Round {self.round}: {len(self.cards)} crystals{stalled}"
         self.update_refine()
+
+    def stop(self) -> None:
+        """Ask the round to stop; the crystals already grown stay in the gallery."""
+        self.stop_requested = True
+        self.stop_button.disable()
+        self.status.text = f"Round {self.round}: stopping..."
 
     def show_arrivals(self) -> None:
         while self.arrived:
@@ -282,7 +335,7 @@ class GalleryScreen:
         caption = name
         if reached < self.target:
             self.stalled += 1
-            caption = f"{name}, stopped at {reached:.0f} sites"
+            caption = f"{name}, stalled at {reached:.0f} sites"
         with self.grid:
             card = ui.card().classes("p-1").mark(f"card-{name}")
             with card:

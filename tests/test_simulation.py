@@ -92,6 +92,17 @@ def test_result_does_not_depend_on_chunking(small_config, sigma):
     assert whole.steps == chunked.steps
 
 
+def test_chunks_sized_by_time_give_the_same_crystal_and_report_often(small_config):
+    config = replace(small_config, sigma=1e-3, seed=11)
+    calls = []
+    timed = grow_crystal(config, progress=lambda step, tip_radius: calls.append(step))
+    fixed = grow_crystal(config, chunk_steps=2000)
+    assert np.array_equal(timed.crystal_mass, fixed.crystal_mass)
+    assert timed.steps == fixed.steps
+    # the first chunk is small, so even a quick growth reports more than once
+    assert len(calls) > 1 and calls[-1] == timed.steps
+
+
 def test_noise_is_reproducible_and_seed_dependent(small_config):
     noisy = replace(small_config, sigma=1e-3, seed=11)
     first, second = grow_crystal(noisy), grow_crystal(noisy)

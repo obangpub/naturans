@@ -7,6 +7,7 @@ perturbation of the vapor.
 """
 
 import json
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +21,13 @@ from naturans.lattice import array_size, hex_distance, hexagon_mask, row_span
 from naturans.provenance import provenance_record
 from naturans.recipe import recipe_from_growth_config, recipe_to_dict
 from naturans.results import FieldInfo, FieldResult, HexagonalLattice, Role
+
+# chunks of growth steps are sized to take about this long, so progress is reported often
+# and growth can be stopped promptly
+CHUNK_SECONDS = 0.1
+FIRST_CHUNK_STEPS = 50
+MIN_CHUNK_STEPS = 10
+MAX_CHUNK_STEPS = 20000
 
 # marks crystal sites in the attached-neighbor count array
 ATTACHED = -1
@@ -61,15 +69,28 @@ class Crystal:
         return float((self.vapor + self.boundary_mass + self.crystal_mass)[domain].sum())
 
 
+def _next_chunk(steps_done: int, seconds: float) -> int:
+    """Steps for the next chunk, scaled from the last one toward CHUNK_SECONDS."""
+    if seconds <= 0.0:
+        return MAX_CHUNK_STEPS
+    scaled = steps_done * CHUNK_SECONDS / seconds
+    # change by at most a factor of four per chunk, so one slow or fast chunk cannot swing it
+    return int(min(max(scaled, steps_done / 4, MIN_CHUNK_STEPS), steps_done * 4, MAX_CHUNK_STEPS))
+
+
 def grow_crystal(
     config: GrowthConfig,
-    chunk_steps: int = 2000,
+    chunk_steps: int | None = None,
     progress: Callable[[int, int], None] | None = None,
 ) -> Crystal:
     """Grow one crystal from a single frozen site, up to the stop radius or the step limit.
 
-    If given, progress(step, tip_radius) is called after each chunk of steps.
+    The steps run in chunks: of chunk_steps steps if given, and otherwise sized so that each
+    takes about CHUNK_SECONDS, whatever the size of the crystal. The result does not depend
+    on the chunks. If given, progress(step, tip_radius) is called after each chunk; it may
+    raise an exception to stop the growth, which the exception then leaves.
     """
+    size_of_chunk = chunk_steps or FIRST_CHUNK_STEPS
     size = array_size(config.domain_radius)
     center = size // 2
     domain = hexagon_mask(config.domain_radius)
@@ -104,7 +125,8 @@ def grow_crystal(
             kinetics = change.kinetics or kinetics
             vapor_drift = vapor_drift if change.vapor_drift is None else change.vapor_drift
         next_stop = pending_changes[0].step if pending_changes else config.max_steps
-        steps_requested = min(chunk_steps, next_stop - step, config.max_steps - step)
+        steps_requested = min(size_of_chunk, next_stop - step, config.max_steps - step)
+        started = time.perf_counter()
         steps_done, tip_radius = _advance(
             vapor,
             vapor_scratch,
@@ -131,6 +153,8 @@ def grow_crystal(
             config.stop_radius,
         )
         step += steps_done
+        if chunk_steps is None:
+            size_of_chunk = _next_chunk(steps_done, time.perf_counter() - started)
         if progress is not None:
             progress(step, tip_radius)
 

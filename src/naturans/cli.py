@@ -3,6 +3,7 @@
 import argparse
 import json
 import logging
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -30,6 +31,8 @@ from naturans.studio import DEFAULT_PORT
 from naturans.studio import run as run_studio
 
 logger = logging.getLogger(__name__)
+# seconds between log lines about the progress of a growth
+LOG_INTERVAL = 2.0
 
 
 def main() -> None:
@@ -209,13 +212,22 @@ def _grow(arguments: argparse.Namespace) -> None:
         as_recipe(arguments.source), seed=arguments.seed, stop_radius=arguments.stop_radius
     )
     output = arguments.output or Path("output") / "runs" / f"{recipe.name}.npz"
-    result = grow_result(recipe, use_cache=not arguments.no_cache, progress=_log_progress)
+    result = grow_result(recipe, use_cache=not arguments.no_cache, progress=_ProgressLog())
     save_result(result, output)
     print(f"{output}: {result.duration} steps, tip radius {result.extent:.0f} sites")
 
 
-def _log_progress(step: int, tip_radius: int) -> None:
-    logger.info("step %d, tip radius %d sites", step, tip_radius)
+class _ProgressLog:
+    """Logs growth progress, at most once every LOG_INTERVAL seconds."""
+
+    def __init__(self) -> None:
+        self.last = time.perf_counter()
+
+    def __call__(self, step: int, tip_radius: int) -> None:
+        now = time.perf_counter()
+        if now - self.last >= LOG_INTERVAL:
+            self.last = now
+            logger.info("step %d, tip radius %d sites", step, tip_radius)
 
 
 def _explore(arguments: argparse.Namespace) -> None:

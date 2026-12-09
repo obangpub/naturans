@@ -111,3 +111,17 @@ def test_cache_directory_follows_the_environment(tmp_path, monkeypatch):
     monkeypatch.delenv(cache.CACHE_DIR_VARIABLE)
     assert cache.cache_dir().name == "results"
     assert "naturans" in cache.cache_dir().parent.parts
+
+
+def test_a_growth_stopped_by_its_progress_callback_is_not_cached(recipe):
+    class Stop(Exception):
+        pass
+
+    def stop(step, tip_radius):
+        raise Stop
+
+    # a seed no other test grows, so the crystal cannot already be in the cache
+    unique = nat.api.with_changes(recipe, seed=4242)
+    with pytest.raises(Stop):
+        nat.grow(unique, progress=stop)
+    assert cache.cached_result(unique) is None

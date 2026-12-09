@@ -3,6 +3,7 @@
 import asyncio
 import dataclasses
 import socket
+import time
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -173,7 +174,7 @@ def test_gallery_opens_a_variation_in_the_grow_tab():
     _in_studio(scenario)
 
 
-def test_gallery_shows_stalled_variations_where_they_stopped_and_opens_them_in_full():
+def test_gallery_shows_stalled_variations_where_they_stalled_and_opens_them_in_full():
     async def scenario(user):
         _element(user, "count").value = 4
         _element(user, "gallery_radius").value = 30
@@ -182,15 +183,57 @@ def test_gallery_shows_stalled_variations_where_they_stopped_and_opens_them_in_f
         user.find(marker="thumbnail-lace-03").click()
         _element(user, "count").value = 6
         user.find(marker="refine").click()
-        # two variations of lace-03 stop growing at 29 sites, even with the full 100000 steps
-        await user.should_see("Round 2: 6 crystals, 2 stopped short", retries=900)
-        await user.should_see("lace-03-01, stopped at 29 sites")
+        # two variations of lace-03 stall at 29 sites, even with the full 100000 steps
+        await user.should_see("Round 2: 6 crystals, 2 stalled", retries=900)
+        await user.should_see("lace-03-01, stalled at 29 sites")
         user.find(marker="open-lace-03-01").click()
         await user.should_see("Design: lace-03-01")
 
     studio = _in_studio(scenario)
     full_budget = get_preset("lace").recipe.model.numerics.max_steps
     assert studio.growing.base.model.numerics.max_steps == full_budget
+
+
+def test_stop_ends_a_growth_promptly_and_caches_nothing():
+    from naturans import cache
+    from naturans.api import with_changes
+
+    async def scenario(user):
+        # a size no other test grows, large enough to take several seconds
+        _element(user, "stop_radius").value = 260
+        assert not _element(user, "stop").enabled
+        user.find(marker="grow").click()
+        await user.should_see("Growing...")
+        await asyncio.sleep(0.5)
+        assert _element(user, "stop").enabled
+        user.find(marker="stop").click()
+        started = time.perf_counter()
+        await user.should_see("Stopped at tip radius", retries=100)
+        # chunks of steps take about a tenth of a second
+        assert time.perf_counter() - started < 1.0
+        assert _element(user, "grow").enabled and not _element(user, "stop").enabled
+        await user.should_not_see("Grown.")
+
+    _in_studio(scenario)
+    assert cache.cached_result(with_changes(get_preset("lace").recipe, stop_radius=260)) is None
+
+
+def test_stop_ends_a_gallery_round_and_keeps_what_has_grown():
+    async def scenario(user):
+        _element(user, "count").value = 8
+        _element(user, "gallery_radius").value = 70
+        user.find(marker="vary").click()
+        for _ in range(600):
+            if len(_cards(user)) >= 2:
+                break
+            await asyncio.sleep(0.05)
+        user.find(marker="gallery_stop").click()
+        await user.should_see("stopped after", retries=200)
+        shown = _cards(user)
+        assert 2 <= len(shown) < 8 and shown[0] == "lace"
+        assert _element(user, "vary").enabled and not _element(user, "gallery_stop").enabled
+
+    _in_studio(scenario)
 
 
 def test_studio_listens_only_to_this_machine(monkeypatch):
