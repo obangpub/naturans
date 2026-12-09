@@ -8,7 +8,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from naturans.explore import SYMBOLS
-from naturans.presets import presets
+from naturans.presets import get_preset, presets
 from naturans.recipe import ScheduledChange, SnowCrystalNumerics, SnowCrystalParameters
 from naturans.studio.forms import form_fields, read_form
 
@@ -57,11 +57,18 @@ def test_forms_read_back_every_preset_and_refuse_what_recipes_refuse():
 
 
 def _in_studio(scenario):
-    """Run scenario(user) against the studio in NiceGUI's simulated browser."""
+    """Run scenario(user) against the studio in NiceGUI's simulated browser. Returns the
+    studio's state, for checks that the page does not show."""
     pytest.importorskip("nicegui")
     from nicegui.testing.user_simulation import user_simulation
 
-    from naturans.studio.app import root
+    from naturans.studio.app import Studio
+
+    made = []
+
+    def root():
+        made.append(Studio())
+        made[-1].build()
 
     async def run():
         async with user_simulation(root=root) as user:
@@ -69,6 +76,7 @@ def _in_studio(scenario):
             await scenario(user)
 
     asyncio.run(run())
+    return made[-1]
 
 
 def _element(user, marker):
@@ -111,6 +119,78 @@ def test_studio_names_the_value_it_refuses():
         await user.should_not_see("Grown.")
 
     _in_studio(scenario)
+
+
+def _cards(user):
+    """The names of the gallery's crystals, in the order shown."""
+    grid = _element(user, "gallery")
+    return [
+        marker.removeprefix("card-")
+        for card in grid.default_slot.children
+        for marker in card._markers
+        if marker.startswith("card-")
+    ]
+
+
+def test_gallery_varies_the_design_and_refines_around_favorites():
+    async def scenario(user):
+        _element(user, "stop_radius").value = 30
+        _element(user, "count").value = 4
+        _element(user, "gallery_radius").value = 30
+        user.find(marker="vary").click()
+        await user.should_see("Round 1: 4 crystals", retries=900)
+        assert _cards(user) == ["lace", "lace-01", "lace-02", "lace-03"]
+        assert not _element(user, "refine").enabled
+
+        user.find(marker="thumbnail-lace-02").click()
+        await user.should_see("Round 1: 1 favorite of 4 crystals")
+        assert _element(user, "refine").enabled
+        user.find(marker="refine").click()
+        await user.should_see("Round 2: 4 crystals", retries=900)
+        # the favorite comes first among its own variations, and stays a favorite
+        assert _cards(user) == ["lace-02", "lace-02-01", "lace-02-02", "lace-02-03"]
+        assert "ring-4" in _element(user, "card-lace-02").classes
+
+    _in_studio(scenario)
+
+
+def test_gallery_opens_a_variation_in_the_grow_tab():
+    async def scenario(user):
+        from naturans.api import explore
+
+        _element(user, "count").value = 2
+        _element(user, "gallery_radius").value = 30
+        user.find(marker="vary").click()
+        await user.should_see("Round 1: 2 crystals", retries=900)
+        user.find(marker="open-lace-01").click()
+        await user.should_see("Design: lace-01")
+        # the same variation as explore makes with the round's seed
+        variation = explore("lace", count=2, seed=1, stop_radius=30)[1]
+        for name, value in dataclasses.asdict(variation.recipe.model.parameters).items():
+            assert _element(user, f"parameter-{name}").value == value, name
+        assert _element(user, "stop_radius").value == 30
+
+    _in_studio(scenario)
+
+
+def test_gallery_shows_stalled_variations_where_they_stopped_and_opens_them_in_full():
+    async def scenario(user):
+        _element(user, "count").value = 4
+        _element(user, "gallery_radius").value = 30
+        user.find(marker="vary").click()
+        await user.should_see("Round 1: 4 crystals", retries=900)
+        user.find(marker="thumbnail-lace-03").click()
+        _element(user, "count").value = 6
+        user.find(marker="refine").click()
+        # two variations of lace-03 stop growing at 29 sites, even with the full 100000 steps
+        await user.should_see("Round 2: 6 crystals, 2 stopped short", retries=900)
+        await user.should_see("lace-03-01, stopped at 29 sites")
+        user.find(marker="open-lace-03-01").click()
+        await user.should_see("Design: lace-03-01")
+
+    studio = _in_studio(scenario)
+    full_budget = get_preset("lace").recipe.model.numerics.max_steps
+    assert studio.growing.base.model.numerics.max_steps == full_budget
 
 
 def test_studio_listens_only_to_this_machine(monkeypatch):
