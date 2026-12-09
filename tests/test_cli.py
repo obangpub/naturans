@@ -47,10 +47,8 @@ def test_grow_then_quicklook(tmp_path, monkeypatch, capsys, caplog):
     config_path = tmp_path / "cli.toml"
     config_path.write_text(CONFIG, encoding="utf-8")
     crystal_path = tmp_path / "runs" / "cli.npz"
-    with caplog.at_level(logging.INFO, logger="naturans"):
-        _run(monkeypatch, "grow", config_path, "--output", crystal_path)
-    # progress goes to the log, and stdout names only the file written
-    assert caplog.records and caplog.records[-1].getMessage().endswith("tip radius 40 sites")
+    _run(monkeypatch, "grow", config_path, "--output", crystal_path)
+    # stdout names only the file written; progress goes to the log (see the next test)
     assert capsys.readouterr().out.splitlines() == [
         f"{crystal_path}: {load_result(crystal_path).duration} steps, tip radius 40 sites"
     ]
@@ -64,6 +62,26 @@ def test_grow_then_quicklook(tmp_path, monkeypatch, capsys, caplog):
     _run(monkeypatch, "quicklook", crystal_path, quicklook_path, "--size", 120)
     with Image.open(quicklook_path) as quicklook:
         assert np.asarray(quicklook).shape == (120, 120, 3)
+
+
+def test_growth_progress_is_logged_at_most_every_two_seconds(monkeypatch, caplog):
+    from naturans import cli
+
+    clock = [100.0]
+    monkeypatch.setattr(cli.time, "perf_counter", lambda: clock[0])
+    log = cli._ProgressLog()
+    with caplog.at_level(logging.INFO, logger="naturans"):
+        for step in range(1, 51):
+            # chunks of about a tenth of a second; an eighth is exact in binary, so the
+            # intervals add up to two seconds exactly
+            clock[0] += 0.125
+            log(step * 100, step)
+    # six and a quarter seconds of progress, one line every two seconds
+    assert [record.getMessage() for record in caplog.records] == [
+        "step 1600, tip radius 16 sites",
+        "step 3200, tip radius 32 sites",
+        "step 4800, tip radius 48 sites",
+    ]
 
 
 def test_explore_around_a_configuration(tmp_path, monkeypatch):
