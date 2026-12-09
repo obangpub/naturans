@@ -7,6 +7,7 @@ on the page drains, so that interface elements are only changed by the page itse
 """
 
 import base64
+import copy
 import io
 import re
 from dataclasses import asdict, dataclass, field, replace
@@ -18,6 +19,24 @@ from pydantic import ValidationError
 
 from naturans.api import Specimen, explore, grow, with_changes
 from naturans.explore import SYMBOLS
+from naturans.look import (
+    Background,
+    ContoursLayer,
+    FrostedLayer,
+    GlowLayer,
+    IsochronesLayer,
+    MaterialLayer,
+    OutlineLayer,
+    Post,
+    RenderSettings,
+    SilhouetteLayer,
+    View,
+    get_look,
+    looks,
+    palettes,
+    render_settings_from_dict,
+    render_settings_to_dict,
+)
 from naturans.presets import get_preset, presets
 from naturans.recipe import Recipe, SnowCrystalNumerics, SnowCrystalParameters
 from naturans.studio.forms import FormField, form_fields, read_form
@@ -60,18 +79,33 @@ class Studio:
     def __init__(self) -> None:
         self.growing = GrowingScreen()
         self.gallery = GalleryScreen(self)
+        self.look = LookScreen(self)
 
     def build(self) -> None:
         with ui.header().classes("items-center"):
             ui.label("naturans studio").classes("text-h6")
-        with ui.tabs() as self.tabs:
+        with ui.tabs(on_change=self.tab_changed) as self.tabs:
             self.grow_tab = ui.tab("Grow").mark("tab-grow")
             self.gallery_tab = ui.tab("Gallery").mark("tab-gallery")
+            self.look_tab = ui.tab("Look").mark("tab-look")
         with ui.tab_panels(self.tabs, value=self.grow_tab).classes("w-full"):
             with ui.tab_panel(self.grow_tab):
                 self.growing.build()
             with ui.tab_panel(self.gallery_tab):
                 self.gallery.build()
+            with ui.tab_panel(self.look_tab):
+                self.look.build()
+
+    def tab_changed(self, event: Any) -> None:
+        if event.value == "Look":
+            self.look.show_design()
+
+    def design_look(self) -> RenderSettings:
+        return self.growing.base.render
+
+    def set_look(self, settings: RenderSettings) -> None:
+        """Make settings the look of the current design."""
+        self.growing.base = replace(self.growing.base, render=settings)
 
     def current_recipe(self) -> Recipe:
         return self.growing.recipe()
@@ -129,8 +163,8 @@ class GrowingScreen:
         self.load_preset(DEFAULT_PRESET)
 
     def load_preset(self, preset_id: str) -> None:
-        """Make a preset's recipe the current design."""
-        self.load_recipe(get_preset(preset_id).recipe)
+        """Make a preset's recipe the current design, keeping the look chosen so far."""
+        self.load_recipe(replace(get_preset(preset_id).recipe, render=self.base.render))
 
     def load_recipe(self, recipe: Recipe) -> None:
         """Fill the form with a recipe, which becomes the base of what is grown."""
@@ -454,6 +488,171 @@ class GalleryScreen:
                 button.set_enabled(idle)
 
 
+LAYER_TYPES = {
+    layer.kind: layer
+    for layer in (
+        MaterialLayer(),
+        FrostedLayer(),
+        SilhouetteLayer(),
+        GlowLayer(),
+        ContoursLayer(),
+        OutlineLayer(),
+        IsochronesLayer(),
+    )
+}
+CUSTOM_COLORS = "custom"
+
+
+class LookScreen:
+    """Choose a named look for the design and adjust it, with a preview of the crystal last
+    grown. The canvas size and file output are left to exporting."""
+
+    def __init__(self, studio: Studio) -> None:
+        self.studio = studio
+        self.inputs: dict[tuple[Any, ...], tuple[str, Any]] = {}
+        self.custom_colors: dict[tuple[Any, ...], list[str]] = {}
+        self.document: dict[str, Any] = {}
+        self.dirty = False
+        self.rendering = False
+        self.choosing = False
+
+    def build(self) -> None:
+        with ui.row().classes("w-full no-wrap items-start gap-8"):
+            with ui.column().classes("w-96 shrink-0"):
+                self.look = (
+                    ui.select(
+                        {name: name for name in looks()},
+                        label="Look",
+                        on_change=lambda event: self.choose(event.value),
+                    )
+                    .classes("w-full")
+                    .mark("look")
+                )
+                self.problem = ui.label("").classes("text-negative").mark("look_problem")
+                self.editor = ui.column().classes("w-full gap-1")
+            with ui.column().classes("items-center"):
+                self.preview = ui.image().classes("w-[512px] h-[512px] bg-black")
+                self.preview.mark("look_preview")
+                self.status = ui.label("").mark("look_status")
+        ui.timer(0.3, self.refresh)
+        self.show_design()
+
+    def show_design(self) -> None:
+        """Show the design's look in the editor, and render it again."""
+        self.show(self.studio.design_look())
+
+    def choose(self, name: str | None) -> None:
+        """Make a named look the design's look."""
+        if self.choosing or name is None:
+            return
+        settings = get_look(name)
+        self.studio.set_look(settings)
+        self.show(settings)
+
+    def show(self, settings: RenderSettings) -> None:
+        self.document = render_settings_to_dict(settings)
+        self.inputs.clear()
+        self.custom_colors.clear()
+        self.editor.clear()
+        with self.editor:
+            self.section("Background", form_fields(Background), ("background",))
+            self.section("View", form_fields(View), ("view",))
+            for index, layer in enumerate(self.document["layers"]):
+                kind = layer["kind"]
+                fields = form_fields(type(LAYER_TYPES[kind]))
+                self.section(f"Layer {index + 1}: {kind}", fields, ("layers", index))
+            self.section("Post effects", form_fields(Post), ("post",))
+        self.name_the_look(settings)
+        self.dirty = True
+
+    def name_the_look(self, settings: RenderSettings) -> None:
+        """Show the name of the look in the selector, or none once it is changed."""
+        named = next((name for name, look in looks().items() if look == settings), None)
+        self.choosing = True
+        self.look.value = named
+        self.choosing = False
+
+    def section(self, title: str, fields: list[FormField], path: tuple[Any, ...]) -> None:
+        values = _at(self.document, path)
+        with ui.expansion(title).classes("w-full").mark("look-section-" + _key(path)):
+            for field in fields:
+                if field.kind == "choice" and len(field.choices) == 1:
+                    continue  # a fixed value, such as the kind of a layer
+                if field.kind == "section":
+                    self.section(field.label, list(field.fields), (*path, field.name))
+                else:
+                    self.add_input(field, (*path, field.name), values[field.name])
+
+    def add_input(self, field: FormField, path: tuple[Any, ...], value: Any) -> None:
+        if field.kind == "numbers":
+            with ui.row().classes("w-full no-wrap gap-2"):
+                for index, item in enumerate(value):
+                    element = ui.number(f"{field.label} {index + 1}", value=item)
+                    self.register(field, (*path, index), element.classes("w-24"))
+            return
+        if field.kind == "color":
+            element = ui.color_input(field.label, value=value)
+        elif field.kind == "palette":
+            options = {name: name for name in palettes()}
+            if isinstance(value, list):
+                self.custom_colors[path] = value
+                options[CUSTOM_COLORS] = f"{len(value)} colors of the look"
+                value = CUSTOM_COLORS
+            element = ui.select(options, label=field.label, value=value)
+        else:
+            element = field_input(field)
+            element.value = value
+        self.register(field, path, element.classes("w-full"))
+
+    def register(self, field: FormField, path: tuple[Any, ...], element: Any) -> None:
+        element.tooltip(field.description).mark("look-" + _key(path))
+        element.on_value_change(self.changed)
+        self.inputs[path] = (field.kind, element)
+
+    def changed(self) -> None:
+        self.dirty = True
+
+    def read(self) -> RenderSettings:
+        """The look in the editor; raises ValidationError if a value is wrong."""
+        document = copy.deepcopy(self.document)
+        for path, (kind, element) in self.inputs.items():
+            value = element.value
+            if kind == "palette" and value == CUSTOM_COLORS:
+                value = self.custom_colors[path]
+            elif kind == "integer" and value is not None:
+                value = int(value)
+            parent = _at(document, path[:-1])
+            parent[path[-1]] = value
+        return render_settings_from_dict(document)
+
+    async def refresh(self) -> None:
+        """Apply the editor's look to the design and render the preview, once the editor
+        has changed and no render is under way."""
+        if not self.dirty or self.rendering:
+            return
+        self.dirty = False
+        try:
+            settings = self.read()
+        except (ValidationError, TypeError, ValueError) as error:
+            self.problem.text = error_message(error)
+            return
+        self.problem.text = ""
+        self.studio.set_look(settings)
+        self.name_the_look(settings)
+        specimen = self.studio.growing.specimen
+        if specimen is None:
+            self.status.text = "Grow a crystal on the Grow tab to see the look on it."
+            return
+        self.rendering = True
+        self.status.text = "Rendering..."
+        try:
+            image = await run.io_bound(_render_with, specimen, settings, PREVIEW_SIZE)
+        finally:
+            self.rendering = False
+        self.preview.set_source(image)
+        self.status.text = f"{specimen.name} in this look"
+
+
 def field_input(field: FormField) -> Any:
     """An input for a generated field, with the field's description as its tooltip."""
     if field.kind in ("number", "integer"):
@@ -498,6 +697,20 @@ def _data_uri(image: Image.Image) -> str:
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _at(document: Any, path: tuple[Any, ...]) -> Any:
+    for part in path:
+        document = document[part]
+    return document
+
+
+def _key(path: tuple[Any, ...]) -> str:
+    return "-".join(str(part) for part in path)
+
+
+def _render_with(specimen: Specimen, settings: RenderSettings, size: int) -> Image.Image:
+    return specimen.render(settings, size=size).image()
 
 
 def _render(specimen: Specimen, size: int) -> Image.Image:

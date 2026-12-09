@@ -44,6 +44,23 @@ def test_choices_integers_and_optional_values_get_inputs():
     assert change["beta"].kind == "number" and change["beta"].default is None
 
 
+def test_every_look_setting_gets_an_input():
+    from naturans.look import Background, MaterialLayer, Post, View
+    from naturans.studio.app import LAYER_TYPES
+
+    for settings in (Background, View, Post, *(type(layer) for layer in LAYER_TYPES.values())):
+        for field in form_fields(settings):
+            if field.kind == "choice":
+                # a constant, such as the kind of a layer, is a choice of one
+                assert field.choices, (settings.__name__, field.name)
+    material = {field.name: field for field in form_fields(MaterialLayer)}
+    assert material["kind"].choices == ("material",)
+    assert material["thin_color"].kind == "color"
+    assert (material["key_direction"].kind, material["key_direction"].length) == ("numbers", 3)
+    color_by = {field.name: field for field in material["color_by"].fields}
+    assert material["color_by"].kind == "section" and color_by["colors"].kind == "palette"
+
+
 def test_forms_read_back_every_preset_and_refuse_what_recipes_refuse():
     for preset in presets():
         parameters = preset.recipe.model.parameters
@@ -74,7 +91,11 @@ def _in_studio(scenario):
     async def run():
         async with user_simulation(root=root) as user:
             await user.open("/")
-            await scenario(user)
+            # a scenario that takes two arguments also gets the studio's state
+            if scenario.__code__.co_argcount == 2:
+                await scenario(user, made[-1])
+            else:
+                await scenario(user)
 
     asyncio.run(run())
     return made[-1]
@@ -233,6 +254,54 @@ def test_gallery_keeps_every_round_and_refines_from_an_earlier_one(monkeypatch):
             assert user.find(marker=f"round-{number}").elements
         user.find(marker="round-3").click()
         assert _cards(user) == ["lace-r2-02", "lace-r3-01", "lace-r3-02"]
+
+    _in_studio(scenario)
+
+
+def test_look_editor_reads_every_named_look_back_unchanged():
+    from naturans.look import looks
+
+    async def scenario(user, studio):
+        for name, settings in looks().items():
+            studio.look.show(settings)
+            assert studio.look.read() == settings, name
+
+    _in_studio(scenario)
+
+
+def test_look_tab_changes_the_designs_look_and_names_a_wrong_value():
+    from naturans.look import get_look
+
+    async def scenario(user, studio):
+        _element(user, "stop_radius").value = 30
+        user.find(marker="grow").click()
+        await user.should_see("Grown.", retries=600)
+        studio.tabs.set_value(studio.look_tab)
+        await user.should_see("lace in this look", retries=100)
+
+        _element(user, "look").value = "ink-line"
+        assert studio.design_look() == get_look("ink-line")
+        await user.should_see("lace in this look", retries=100)
+
+        _element(user, "look-post-exposure").value = 1.5
+        for _ in range(40):
+            if studio.design_look().post.exposure == 1.5:
+                break
+            await asyncio.sleep(0.1)
+        assert studio.design_look().post.exposure == 1.5
+        # a changed look is no longer the named one
+        assert _element(user, "look").value is None
+
+        _element(user, "look-post-exposure").value = 0.0
+        await user.should_see("exposure", retries=40)
+        assert studio.design_look().post.exposure == 1.5
+
+        # the look stays with the design when another preset is chosen
+        _element(user, "look-post-exposure").value = 1.5
+        await asyncio.sleep(0.5)
+        _element(user, "preset").value = "fern-star"
+        assert studio.design_look().post.exposure == 1.5
+        assert studio.current_recipe().render.post.exposure == 1.5
 
     _in_studio(scenario)
 
