@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from naturans.api import Specimen, explore, grow, with_changes
 from naturans.explore import SYMBOLS
+from naturans.fabrication import Part, get_process, prepare, processes
 from naturans.look import (
     Background,
     ContoursLayer,
@@ -37,6 +38,7 @@ from naturans.look import (
     render_settings_from_dict,
     render_settings_to_dict,
 )
+from naturans.mesh import Mesh, check_mesh
 from naturans.presets import get_preset, presets
 from naturans.recipe import Recipe, SnowCrystalNumerics, SnowCrystalParameters
 from naturans.studio.forms import FormField, form_fields, read_form
@@ -80,6 +82,7 @@ class Studio:
         self.growing = GrowingScreen()
         self.gallery = GalleryScreen(self)
         self.look = LookScreen(self)
+        self.make = MakeScreen(self)
 
     def build(self) -> None:
         with ui.header().classes("items-center"):
@@ -88,6 +91,7 @@ class Studio:
             self.grow_tab = ui.tab("Grow").mark("tab-grow")
             self.gallery_tab = ui.tab("Gallery").mark("tab-gallery")
             self.look_tab = ui.tab("Look").mark("tab-look")
+            self.make_tab = ui.tab("Make").mark("tab-make")
         with ui.tab_panels(self.tabs, value=self.grow_tab).classes("w-full"):
             with ui.tab_panel(self.grow_tab):
                 self.growing.build()
@@ -95,6 +99,8 @@ class Studio:
                 self.gallery.build()
             with ui.tab_panel(self.look_tab):
                 self.look.build()
+            with ui.tab_panel(self.make_tab):
+                self.make.build()
 
     def tab_changed(self, event: Any) -> None:
         if event.value == "Look":
@@ -653,6 +659,128 @@ class LookScreen:
         self.status.text = f"{specimen.name} in this look"
 
 
+DEFAULT_PROCESS = "fdm-0.4mm"
+THICKEN_CHOICES = {
+    "none": "Leave the width as it is",
+    "uniform": "Widen narrow parts evenly",
+    "tapered": "Widen older parts more",
+}
+PART_KINDS = {"flat": "Flat", "relief": "Relief"}
+RELIEF_FIELDS = {"height": "Crystal mass", "growth_time": "Age, oldest highest"}
+COMPARISON_SIZE = 512
+
+
+class MakeScreen:
+    """Prepare the crystal last grown for a process: the check, the fixes with the area each
+    changes, the comparison image, and the part to print."""
+
+    def __init__(self, studio: Studio) -> None:
+        self.studio = studio
+        self.part: Part | None = None
+        self.mesh: Mesh | None = None
+        self.busy = False
+
+    def build(self) -> None:
+        with ui.row().classes("w-full no-wrap items-start gap-8"):
+            with ui.column().classes("w-96 shrink-0"):
+                self.process = (
+                    ui.select(
+                        {item.id: f"{item.id}: {item.title}" for item in processes()},
+                        label="Process",
+                        value=DEFAULT_PROCESS,
+                    )
+                    .classes("w-full")
+                    .mark("process")
+                )
+                self.diameter = ui.number("Diameter, tip to tip, in mm", value=90.0, min=1.0)
+                self.diameter.classes("w-full").mark("diameter")
+                ui.label("Fixes").classes("text-subtitle2 mt-2")
+                self.thicken = ui.select(THICKEN_CHOICES, label="Thicken", value="uniform")
+                self.thicken.classes("w-full").mark("thicken")
+                self.prune, self.prune_mm = _switch_with_value(
+                    "Remove narrow spurs shorter than, in mm", 2.0, False, "prune"
+                )
+                self.frame, self.frame_mm = _switch_with_value(
+                    "Ring through the tips, width in mm", 1.6, False, "frame"
+                )
+                self.loop, self.loop_mm = _switch_with_value(
+                    "Hanging loop, hole in mm", 3.0, True, "loop"
+                )
+                ui.label("Part").classes("text-subtitle2 mt-2")
+                self.kind = ui.select(PART_KINDS, label="Kind", value="flat").classes("w-full")
+                self.kind.mark("part_kind")
+                self.thickness = ui.number("Thickness in mm", value=2.4, min=0.1)
+                self.thickness.classes("w-full").mark("thickness")
+                with (
+                    ui.column()
+                    .classes("w-full gap-0")
+                    .bind_visibility_from(self.kind, "value", value="relief")
+                ):
+                    self.rise = ui.number("Relief above the thickness, in mm", value=1.2, min=0.1)
+                    self.rise.classes("w-full").mark("relief")
+                    self.field = ui.select(RELIEF_FIELDS, label="Relief follows", value="height")
+                    self.field.classes("w-full").mark("relief_field")
+                self.prepare_button = ui.button("Prepare", on_click=self.prepare)
+                self.prepare_button.mark("prepare")
+                self.status = ui.label("").mark("make_status")
+            with ui.column().classes("items-start gap-2"):
+                self.comparison = ui.image().classes("w-[512px] h-[512px] bg-white")
+                self.comparison.mark("comparison")
+                self.report = ui.label("").classes("whitespace-pre-line").mark("report")
+                self.summary = ui.label("").mark("part_summary")
+
+    async def prepare(self) -> None:
+        specimen = self.studio.growing.specimen
+        if specimen is None:
+            ui.notify("Grow a crystal on the Grow tab first.", type="warning")
+            return
+        process = get_process(self.process.value)
+        diameter = float(self.diameter.value or 0.0)
+        self.busy = True
+        self.prepare_button.disable()
+        self.status.text = f"Preparing {specimen.name} for {process.id}..."
+        try:
+            part = await run.io_bound(
+                prepare,
+                specimen.result,
+                process,
+                diameter,
+                prune_mm=float(self.prune_mm.value) if self.prune.value else None,
+                thicken=None if self.thicken.value == "none" else self.thicken.value,
+                frame_mm=float(self.frame_mm.value) if self.frame.value else None,
+                loop_hole_mm=float(self.loop_mm.value) if self.loop.value else None,
+            )
+            image = await run.io_bound(part.comparison, COMPARISON_SIZE)
+            if self.kind.value == "relief":
+                mesh = await run.io_bound(
+                    part.relief,
+                    float(self.thickness.value),
+                    float(self.rise.value),
+                    field=self.field.value,
+                )
+            else:
+                mesh = await run.io_bound(part.mesh, float(self.thickness.value))
+            measured = await run.io_bound(check_mesh, mesh)
+        except (ValidationError, TypeError, ValueError) as error:
+            ui.notify(error_message(error), type="negative", multi_line=True)
+            self.status.text = ""
+            return
+        finally:
+            self.busy = False
+            self.prepare_button.enable()
+        self.part, self.mesh = part, mesh
+        self.comparison.set_source(image)
+        self.report.text = part.report()
+        width, depth, height = measured.size_mm
+        closed = "closed" if measured.closed else "not closed: it cannot be exported"
+        self.summary.text = (
+            f"{PART_KINDS[self.kind.value]} part: {width:.1f} x {depth:.1f} x {height:.1f} mm, "
+            f"{measured.volume_mm3:.0f} cubic mm, {measured.triangles} triangles, {closed}"
+        )
+        verdict = "can be made" if part.after.passed else "cannot be made as it is"
+        self.status.text = f"{specimen.name} for {process.id} at {diameter:g} mm: {verdict}."
+
+
 def field_input(field: FormField) -> Any:
     """An input for a generated field, with the field's description as its tooltip."""
     if field.kind in ("number", "integer"):
@@ -697,6 +825,15 @@ def _data_uri(image: Image.Image) -> str:
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", optimize=True)
     return "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _switch_with_value(label: str, value: float, on: bool, name: str) -> tuple[Any, Any]:
+    """A switch that turns a fix on, and the number it takes, shown only while it is on."""
+    with ui.row().classes("w-full no-wrap items-center"):
+        switch = ui.switch(value=on).mark(name)
+        number = ui.number(label, value=value, min=0.0).classes("grow").mark(f"{name}_mm")
+        number.bind_enabled_from(switch, "value")
+    return switch, number
 
 
 def _at(document: Any, path: tuple[Any, ...]) -> Any:

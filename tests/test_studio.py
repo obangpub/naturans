@@ -9,6 +9,7 @@ import pytest
 from pydantic import TypeAdapter, ValidationError
 
 from naturans.explore import SYMBOLS
+from naturans.mesh import check_mesh
 from naturans.presets import get_preset, presets
 from naturans.recipe import ScheduledChange, SnowCrystalNumerics, SnowCrystalParameters
 from naturans.studio.forms import form_fields, read_form
@@ -302,6 +303,49 @@ def test_look_tab_changes_the_designs_look_and_names_a_wrong_value():
         _element(user, "preset").value = "fern-star"
         assert studio.design_look().post.exposure == 1.5
         assert studio.current_recipe().render.post.exposure == 1.5
+
+    _in_studio(scenario)
+
+
+def test_make_tab_asks_for_a_crystal_first():
+    async def scenario(user):
+        user.find(marker="prepare").click()
+        await asyncio.sleep(0.2)
+        assert user.notify.contains("Grow a crystal on the Grow tab first.")
+
+    _in_studio(scenario)
+
+
+def test_make_tab_prepares_the_grown_crystal_as_the_api_does():
+    from naturans.api import grow, with_changes
+    from naturans.fabrication import get_process, prepare
+
+    async def scenario(user, studio):
+        _element(user, "preset").value = "fern-star"
+        _element(user, "stop_radius").value = 40
+        user.find(marker="grow").click()
+        await user.should_see("Grown.", retries=600)
+        _element(user, "frame").value = True
+        user.find(marker="prepare").click()
+        await user.should_see("fern-star for fdm-0.4mm at 90 mm: can be made.", retries=600)
+        await user.should_see("Flat part: ")
+        await user.should_see("closed")
+
+        # the same choices through the API give the same report
+        specimen = grow(with_changes(get_preset("fern-star").recipe, stop_radius=40))
+        expected = prepare(
+            specimen.result, get_process("fdm-0.4mm"), 90.0, frame_mm=1.6, loop_hole_mm=3.0
+        )
+        assert studio.make.part.report() == expected.report()
+        assert [change.operation for change in studio.make.part.changes] == ["frame", "loop"]
+
+        _element(user, "part_kind").value = "relief"
+        _element(user, "thickness").value = 1.2
+        _element(user, "relief").value = 0.8
+        user.find(marker="prepare").click()
+        await user.should_see("Relief part: ", retries=600)
+        assert studio.make.mesh.vertices[:, 2].max() <= 2.0 + 1e-5
+        assert check_mesh(studio.make.mesh).closed
 
     _in_studio(scenario)
 

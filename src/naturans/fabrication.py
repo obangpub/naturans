@@ -250,8 +250,14 @@ class Part:
         )
 
     def save_comparison(self, path: str | Path, size: int = 1200) -> Path:
-        """A PNG of the original in gray, area added in red, and area removed in blue."""
+        """Save the comparison image (see comparison) as a PNG."""
         path = Path(path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        self.comparison(size).save(path)
+        return path
+
+    def comparison(self, size: int = 1200) -> Image.Image:
+        """The original in gray, area added in red, and area removed in blue."""
         original, prepared = self.original.geometry, self.prepared.geometry
         left, bottom, right, top = original.union(prepared).bounds
         scale = 0.92 * size / max(right - left, top - bottom)
@@ -274,9 +280,7 @@ class Part:
                 for hole in polygon.interiors:
                     draw.polygon([pixel(x, y) for x, y in hole.coords], fill=0)
             image.paste(color, (0, 0, size, size), mask)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        image.save(path)
-        return path
+        return image
 
 
 def prepare(
