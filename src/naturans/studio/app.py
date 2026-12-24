@@ -9,10 +9,14 @@ on the page drains, so that interface elements are only changed by the page itse
 import base64
 import copy
 import io
+import json
 import re
-from dataclasses import asdict, dataclass, field, replace
+import tempfile
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
 from typing import Any
 
+import tomli_w
 from nicegui import run, ui
 from PIL import Image
 from pydantic import ValidationError
@@ -20,6 +24,7 @@ from pydantic import ValidationError
 from naturans.api import Specimen, explore, grow, with_changes
 from naturans.explore import SYMBOLS
 from naturans.fabrication import Part, get_process, prepare, processes
+from naturans.geometry import sidecar_path
 from naturans.look import (
     Background,
     ContoursLayer,
@@ -40,8 +45,24 @@ from naturans.look import (
 )
 from naturans.mesh import Mesh, check_mesh
 from naturans.presets import get_preset, presets
-from naturans.recipe import Recipe, SnowCrystalNumerics, SnowCrystalParameters
+from naturans.recipe import (
+    Recipe,
+    SnowCrystalNumerics,
+    SnowCrystalParameters,
+    load_recipe,
+    recipe_to_dict,
+)
+from naturans.render import IMAGE_SUFFIXES, read_image_recipe
 from naturans.studio.forms import FormField, form_fields, read_form
+from naturans.studio.session import (
+    SESSION_SUFFIX,
+    GalleryEntry,
+    GalleryRound,
+    Session,
+    is_session,
+    session_from_bytes,
+    session_to_bytes,
+)
 
 DEFAULT_PRESET = "lace"
 PREVIEW_SIZE = 512
@@ -83,6 +104,7 @@ class Studio:
         self.gallery = GalleryScreen(self)
         self.look = LookScreen(self)
         self.make = MakeScreen(self)
+        self.export = ExportScreen(self)
 
     def build(self) -> None:
         with ui.header().classes("items-center"):
@@ -92,6 +114,7 @@ class Studio:
             self.gallery_tab = ui.tab("Gallery").mark("tab-gallery")
             self.look_tab = ui.tab("Look").mark("tab-look")
             self.make_tab = ui.tab("Make").mark("tab-make")
+            self.export_tab = ui.tab("Export").mark("tab-export")
         with ui.tab_panels(self.tabs, value=self.grow_tab).classes("w-full"):
             with ui.tab_panel(self.grow_tab):
                 self.growing.build()
@@ -101,6 +124,8 @@ class Studio:
                 self.look.build()
             with ui.tab_panel(self.make_tab):
                 self.make.build()
+            with ui.tab_panel(self.export_tab):
+                self.export.build()
 
     def tab_changed(self, event: Any) -> None:
         if event.value == "Look":
@@ -115,6 +140,25 @@ class Studio:
 
     def current_recipe(self) -> Recipe:
         return self.growing.recipe()
+
+    def session(self) -> Session:
+        """Everything the studio holds, for saving; raises ValidationError if the Grow tab
+        holds a wrong value."""
+        shown = self.gallery.shown.number if self.gallery.shown else None
+        return Session(self.current_recipe(), self.make.settings(), self.gallery.rounds, shown)
+
+    async def open_design(self, recipe: Recipe) -> None:
+        """Make a recipe, with its look, the current design, and grow it."""
+        self.growing.load_recipe(recipe)
+        self.tabs.set_value(self.grow_tab)
+        await self.growing.grow()
+
+    async def open_session(self, session: Session) -> None:
+        """Restore a saved session: the gallery as it was, the Make tab's choices, and the
+        design, grown again (from the cache when it holds it)."""
+        self.gallery.restore(session.rounds, session.shown)
+        self.make.apply(session.make)
+        await self.open_design(session.design)
 
     def open_in_grow(self, recipe: Recipe) -> None:
         """Make a recipe the current design and show it on the Grow tab."""
@@ -242,47 +286,6 @@ class GrowingScreen:
 
     def show_progress(self) -> None:
         self.bar.value = self.progress.fraction if self.progress.running else 0.0
-
-
-@dataclass
-class GalleryEntry:
-    """A crystal in a gallery round: its recipe, with the design's full step budget, its
-    thumbnail as a PNG data URI, and the tip radius it reached."""
-
-    name: str
-    recipe: Recipe
-    thumbnail: str
-    reached: int
-
-
-@dataclass
-class GalleryRound:
-    """One round of the gallery: the crystals grown, where they came from, and the
-    favorites chosen among them."""
-
-    number: int
-    source: str
-    target: int
-    count: int
-    entries: list[GalleryEntry] = field(default_factory=list)
-    favorites: dict[str, Recipe] = field(default_factory=dict)
-    stopped: bool = False
-
-    def summary(self) -> str:
-        grown = len(self.entries)
-        text = f"Round {self.number} (from {self.source}): "
-        text += (
-            f"stopped after {grown} of {self.count} crystals"
-            if self.stopped
-            else (f"{grown} crystals")
-        )
-        stalled = sum(entry.reached < self.target for entry in self.entries)
-        if stalled:
-            text += f", {stalled} stalled"
-        chosen = len(self.favorites)
-        if chosen:
-            text += f"; {chosen} favorite{'' if chosen == 1 else 's'}"
-        return text
 
 
 class GalleryScreen:
@@ -417,6 +420,21 @@ class GalleryScreen:
         self.stop_requested = True
         self.stop_button.disable()
         self.status.text = "Stopping..."
+
+    def restore(self, rounds: list[GalleryRound], shown: int | None) -> None:
+        """Replace the history with saved rounds, and show the one that was on display."""
+        self.rounds = list(rounds)
+        chosen = next((item for item in self.rounds if item.number == shown), None)
+        if chosen is None and self.rounds:
+            chosen = self.rounds[-1]
+        if chosen is None:
+            self.shown = None
+            self.grid.clear()
+            self.cards.clear()
+            self.status.text = ""
+            self.update_controls()
+        else:
+            self.show(chosen)
 
     def show(self, gallery_round: GalleryRound) -> None:
         """Show a round, with its crystals and favorites, without growing anything."""
@@ -729,6 +747,42 @@ class MakeScreen:
                 self.report = ui.label("").classes("whitespace-pre-line").mark("report")
                 self.summary = ui.label("").mark("part_summary")
 
+    def settings(self) -> dict[str, Any]:
+        """The choices on this tab, by name, as kept in a session."""
+        return {name: element.value for name, element in self.choices().items()}
+
+    def apply(self, settings: dict[str, Any]) -> None:
+        """Set the choices kept in a session; names this version does not know are ignored."""
+        for name, element in self.choices().items():
+            if name in settings:
+                element.value = settings[name]
+
+    def choices(self) -> dict[str, Any]:
+        return {
+            "process": self.process,
+            "diameter": self.diameter,
+            "thicken": self.thicken,
+            "prune": self.prune,
+            "prune_mm": self.prune_mm,
+            "frame": self.frame,
+            "frame_mm": self.frame_mm,
+            "loop": self.loop,
+            "loop_mm": self.loop_mm,
+            "kind": self.kind,
+            "thickness": self.thickness,
+            "relief": self.rise,
+            "relief_field": self.field,
+        }
+
+    def file_stem(self) -> str:
+        """A name for the part's files: the design, the process, and the size."""
+        assert self.part is not None
+        relief = "-relief" if self.kind.value == "relief" else ""
+        return (
+            f"{self.part.original.recipe.get('name', 'part')}-{self.part.process}-"
+            f"{self.part.diameter_mm:g}mm{relief}"
+        )
+
     async def prepare(self) -> None:
         specimen = self.studio.growing.specimen
         if specimen is None:
@@ -779,6 +833,141 @@ class MakeScreen:
         )
         verdict = "can be made" if part.after.passed else "cannot be made as it is"
         self.status.text = f"{specimen.name} for {process.id} at {diameter:g} mm: {verdict}."
+
+
+IMAGE_FORMATS = {"png": "PNG", "tif": "TIFF"}
+BIT_DEPTHS = {8: "8 bits per channel", 16: "16 bits per channel"}
+OPENABLE = ".toml,.json,.png,.tif,.tiff"
+
+
+class ExportScreen:
+    """Download the recipe, the image, the files for making, and the whole session; open a
+    recipe, an image saved by naturans, or a session. Files go to the browser's downloads."""
+
+    def __init__(self, studio: Studio) -> None:
+        self.studio = studio
+
+    def build(self) -> None:
+        with ui.row().classes("w-full items-start gap-16"):
+            with ui.column().classes("w-96 gap-3"):
+                ui.label("Design").classes("text-subtitle2")
+                ui.button("Download the recipe", on_click=self.download_recipe).mark(
+                    "download_recipe"
+                )
+                ui.button("Download the session", on_click=self.download_session).mark(
+                    "download_session"
+                ).tooltip("the design, its look, the Make tab's choices, and every gallery round")
+                ui.label(
+                    "Open a recipe (.toml, .json), an image saved by naturans (.png, .tif), "
+                    "or a session"
+                ).classes("text-caption mt-4")
+                self.upload = ui.upload(
+                    label="Choose a file to open", on_upload=self.opened, auto_upload=True
+                )
+                self.upload.props(f"accept={OPENABLE}").classes("w-full").mark("open")
+            with ui.column().classes("w-96 gap-3"):
+                ui.label("Image").classes("text-subtitle2")
+                self.size = ui.number("Size in pixels", value=2048, min=16, precision=0)
+                self.size.classes("w-full").mark("image_size")
+                self.format = ui.select(IMAGE_FORMATS, label="Format", value="png")
+                self.format.classes("w-full").mark("image_format")
+                self.bits = ui.select(BIT_DEPTHS, label="Depth", value=8)
+                self.bits.classes("w-full").mark("image_bits")
+                ui.button("Download the image", on_click=self.download_image).mark("download_image")
+                ui.label("Files for making").classes("text-subtitle2 mt-4")
+                ui.label("From the part prepared on the Make tab").classes("text-caption")
+                with ui.row().classes("gap-2"):
+                    for suffix in ("svg", "dxf", "3mf", "stl"):
+                        ui.button(
+                            suffix.upper(),
+                            on_click=lambda suffix=suffix: self.download_part(suffix),
+                        ).mark(f"download_{suffix}")
+                self.status = ui.label("").mark("export_status")
+
+    def grown(self) -> Specimen | None:
+        """The crystal last grown, if it is the design on the Grow tab; files exported from
+        anything else would carry a recipe that does not make them."""
+        specimen = self.studio.growing.specimen
+        try:
+            design = self.studio.current_recipe()
+        except (ValidationError, TypeError, ValueError) as error:
+            ui.notify(error_message(error), type="negative", multi_line=True)
+            return None
+        if specimen is None or specimen.recipe.model != design.model:
+            ui.notify("Grow the design on the Grow tab first.", type="warning")
+            return None
+        return specimen
+
+    def download_recipe(self) -> None:
+        try:
+            recipe = self.studio.current_recipe()
+        except (ValidationError, TypeError, ValueError) as error:
+            ui.notify(error_message(error), type="negative", multi_line=True)
+            return
+        data = tomli_w.dumps(recipe_to_dict(recipe)).encode("utf-8")
+        ui.download.content(data, f"{recipe.name}.toml", "application/toml")
+        self.status.text = f"Downloaded {recipe.name}.toml"
+
+    def download_session(self) -> None:
+        try:
+            session = self.studio.session()
+        except (ValidationError, TypeError, ValueError) as error:
+            ui.notify(error_message(error), type="negative", multi_line=True)
+            return
+        name = f"{session.design.name}{SESSION_SUFFIX}"
+        ui.download.content(session_to_bytes(session), name, "application/json")
+        self.status.text = f"Downloaded {name}"
+
+    async def download_image(self) -> None:
+        specimen = self.grown()
+        if specimen is None:
+            return
+        look = self.studio.design_look()
+        settings = replace(
+            look,
+            size=int(self.size.value),
+            output=replace(look.output, bit_depth=int(self.bits.value)),
+        )
+        name = f"{specimen.name}.{self.format.value}"
+        self.status.text = f"Rendering {name}..."
+        data = await run.io_bound(_image_bytes, specimen, settings, name)
+        ui.download.content(data, name)
+        self.status.text = f"Downloaded {name}"
+
+    async def download_part(self, suffix: str) -> None:
+        make = self.studio.make
+        specimen = self.grown()
+        if specimen is None:
+            return
+        if make.part is None or make.mesh is None:
+            ui.notify("Prepare a part on the Make tab first.", type="warning")
+            return
+        if make.part.original.recipe != specimen.result.recipe:
+            ui.notify(
+                "The part was prepared from another crystal; prepare it again.", type="warning"
+            )
+            return
+        name = f"{make.file_stem()}.{suffix}"
+        files = await run.io_bound(_part_files, make.part, make.mesh, name)
+        for file_name, data in files:
+            ui.download.content(data, file_name)
+        self.status.text = "Downloaded " + " and ".join(file_name for file_name, _ in files)
+
+    async def opened(self, event: Any) -> None:
+        """Open an uploaded recipe, image, or session."""
+        name = event.file.name
+        data = await event.file.read()
+        self.upload.reset()
+        try:
+            if name.endswith(".json") and is_session(_json_or_none(data)):
+                await self.studio.open_session(session_from_bytes(data))
+            else:
+                recipe = await run.io_bound(_recipe_in, name, data)
+                await self.studio.open_design(recipe)
+        except (ValidationError, TypeError, ValueError, OSError) as error:
+            ui.notify(f"{name}: {error_message(error)}", type="negative", multi_line=True)
+            return
+        self.status.text = f"Opened {name}"
 
 
 def field_input(field: FormField) -> Any:
@@ -834,6 +1023,44 @@ def _switch_with_value(label: str, value: float, on: bool, name: str) -> tuple[A
         number = ui.number(label, value=value, min=0.0).classes("grow").mark(f"{name}_mm")
         number.bind_enabled_from(switch, "value")
     return switch, number
+
+
+def _image_bytes(specimen: Specimen, settings: RenderSettings, name: str) -> bytes:
+    """The image as saved by naturans, with its recipe and provenance embedded."""
+    with tempfile.TemporaryDirectory() as folder:
+        return specimen.render(settings).save(Path(folder) / name).read_bytes()
+
+
+def _part_files(part: Part, mesh: Mesh, name: str) -> list[tuple[str, bytes]]:
+    """The file for a part, and its sidecar recipe when the format cannot hold one."""
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / name
+        if path.suffix in (".svg", ".dxf"):
+            part.prepared.save(path)
+        else:
+            mesh.save(path)
+        written = [path, sidecar_path(path)]
+        return [(item.name, item.read_bytes()) for item in written if item.is_file()]
+
+
+def _recipe_in(name: str, data: bytes) -> Recipe:
+    """The recipe in an uploaded recipe file or image saved by naturans."""
+    suffix = Path(name).suffix.lower()
+    if suffix not in (".toml", ".json", *IMAGE_SUFFIXES):
+        raise ValueError("the studio opens .toml and .json recipes, .png and .tif images")
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / f"opened{suffix}"
+        path.write_bytes(data)
+        if suffix in IMAGE_SUFFIXES:
+            return read_image_recipe(path)
+        return load_recipe(path)
+
+
+def _json_or_none(data: bytes) -> Any:
+    try:
+        return json.loads(data.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
 
 
 def _at(document: Any, path: tuple[Any, ...]) -> Any:

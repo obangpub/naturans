@@ -4,6 +4,7 @@ import asyncio
 import dataclasses
 import socket
 import time
+import tomllib
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -348,6 +349,149 @@ def test_make_tab_prepares_the_grown_crystal_as_the_api_does():
         assert check_mesh(studio.make.mesh).closed
 
     _in_studio(scenario)
+
+
+async def _grow_small(user, radius=30):
+    _element(user, "stop_radius").value = radius
+    user.find(marker="grow").click()
+    await user.should_see("Grown.", retries=600)
+
+
+async def _download(user, marker, count=1, timeout=30.0):
+    """Click a download button and return the contents of the count files it sends,
+    counted from the click, since several can arrive at once."""
+    before = len(user.download.http_responses)
+    user.find(marker=marker).click()
+    for _ in range(int(timeout * 10)):
+        if len(user.download.http_responses) >= before + count:
+            break
+        await asyncio.sleep(0.1)
+    responses = user.download.http_responses[before : before + count]
+    assert len(responses) == count, f"{marker}: {len(responses)} of {count} downloads arrived"
+    return [response.content for response in responses]
+
+
+def _upload(user, name, data):
+    from nicegui.elements.upload_files import SmallFileUpload
+
+    upload = _element(user, "open")
+    return upload.handle_uploads([SmallFileUpload(name, "application/octet-stream", data)])
+
+
+def test_downloaded_recipe_and_image_are_what_the_api_makes(tmp_path):
+    from naturans.api import grow
+    from naturans.recipe import recipe_from_dict
+    from naturans.results import result_hash
+
+    async def scenario(user, studio):
+        await _grow_small(user)
+        (data,) = await _download(user, "download_recipe")
+        recipe = recipe_from_dict(tomllib.loads(data.decode()))
+        assert recipe == studio.current_recipe()
+        assert result_hash(grow(recipe).result) == result_hash(studio.growing.specimen.result)
+
+        _element(user, "image_size").value = 128
+        (image,) = await _download(user, "download_image")
+        expected = grow(recipe).render(size=128).save(tmp_path / "api.png").read_bytes()
+        assert image == expected
+
+    _in_studio(scenario)
+
+
+def test_part_files_carry_a_recipe_that_regrows_the_crystal(tmp_path):
+    from naturans.api import grow
+    from naturans.mesh import read_3mf_metadata
+    from naturans.recipe import recipe_from_dict
+    from naturans.results import result_hash
+
+    async def scenario(user, studio):
+        _element(user, "preset").value = "fern-star"
+        await _grow_small(user, radius=40)
+        user.find(marker="prepare").click()
+        await user.should_see("Flat part: ", retries=600)
+
+        (data,) = await _download(user, "download_3mf")
+        three_mf = tmp_path / "part.3mf"
+        three_mf.write_bytes(data)
+        recipe_text, record = read_3mf_metadata(three_mf)
+        regrown = grow(recipe_from_dict(tomllib.loads(recipe_text)))
+        assert result_hash(regrown.result) == result_hash(studio.growing.specimen.result)
+        assert record["operation"] == "extrude"
+
+        # an STL cannot hold the recipe, so its sidecar comes with it
+        _, sidecar = await _download(user, "download_stl", count=2)
+        sidecar = sidecar.decode()
+        assert tomllib.loads(sidecar)["name"] == "fern-star"
+        await user.should_see(
+            "fern-star-fdm-0.4mm-90mm.stl and fern-star-fdm-0.4mm-90mm.stl.recipe.toml"
+        )
+
+    _in_studio(scenario)
+
+
+def test_export_waits_for_the_design_to_be_grown():
+    async def scenario(user):
+        await _grow_small(user)
+        _element(user, "seed").value = 5
+        user.find(marker="download_image").click()
+        await asyncio.sleep(0.2)
+        assert user.notify.contains("Grow the design on the Grow tab first.")
+
+    _in_studio(scenario)
+
+
+def test_a_recipe_made_with_the_api_opens_and_grows_the_same_crystal(tmp_path):
+    from naturans.api import grow, with_changes
+    from naturans.recipe import save_recipe
+    from naturans.results import result_hash
+
+    recipe = with_changes(get_preset("wild-fern").recipe, seed=7, stop_radius=35)
+    save_recipe(recipe, tmp_path / "mine.toml")
+
+    async def scenario(user, studio):
+        await _upload(user, "mine.toml", (tmp_path / "mine.toml").read_bytes())
+        await user.should_see("Grown.", retries=600)
+        await user.should_see("Design: wild-fern")
+        assert _element(user, "seed").value == 7
+        assert result_hash(studio.growing.specimen.result) == result_hash(grow(recipe).result)
+
+        await _upload(user, "notes.txt", b"not a recipe")
+        # the upload's handler runs in the background
+        await asyncio.sleep(0.3)
+        assert user.notify.contains(
+            "notes.txt: the studio opens .toml and .json recipes, .png and .tif images"
+        )
+
+    _in_studio(scenario)
+
+
+def test_a_saved_session_opens_with_its_design_choices_and_gallery():
+    saved = {}
+
+    async def save(user, studio):
+        _element(user, "preset").value = "fern-star"
+        await _grow_small(user)
+        _element(user, "count").value = 2
+        _element(user, "gallery_radius").value = 30
+        user.find(marker="vary").click()
+        await user.should_see("Round 1 (from the Grow tab): 2 crystals", retries=900)
+        user.find(marker="thumbnail-fern-star-r1-01").click()
+        _element(user, "diameter").value = 60.0
+        _element(user, "loop").value = False
+        (saved["data"],) = await _download(user, "download_session")
+        saved["design"] = studio.current_recipe()
+
+    async def reopen(user, studio):
+        await _upload(user, "fern-star.naturans.json", saved["data"])
+        await user.should_see("Grown.", retries=600)
+        assert studio.current_recipe() == saved["design"]
+        assert _element(user, "diameter").value == 60.0 and _element(user, "loop").value is False
+        await user.should_see("Round 1 (from the Grow tab): 2 crystals; 1 favorite")
+        assert _cards(user) == ["fern-star", "fern-star-r1-01"]
+        assert "ring-4" in _element(user, "card-fern-star-r1-01").classes
+
+    _in_studio(save)
+    _in_studio(reopen)
 
 
 def test_stop_ends_a_growth_promptly_and_caches_nothing():
