@@ -2,9 +2,12 @@
 
 import asyncio
 import dataclasses
+import json
+import re
 import socket
 import time
 import tomllib
+from pathlib import Path
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -492,6 +495,60 @@ def test_a_saved_session_opens_with_its_design_choices_and_gallery():
 
     _in_studio(save)
     _in_studio(reopen)
+
+
+def test_the_studio_tutorial_works_as_written():
+    """Walk through docs/tutorials/studio.md, with a smaller gallery and image to save time,
+    and check that every label the tutorial names in bold is in the studio."""
+    tutorial = Path(__file__).parent.parent / "docs" / "tutorials" / "studio.md"
+    named = set(re.findall(r"\*\*([^*]+)\*\*", tutorial.read_text(encoding="utf-8")))
+    seen = []
+
+    def remember(user):
+        seen.append(json.dumps([element._to_dict() for element in user.client.elements.values()]))
+
+    async def scenario(user, studio):
+        # Grow a crystal
+        _element(user, "preset").value = "fern-star"
+        _element(user, "stop_radius").value = 122
+        user.find(marker="grow").click()
+        await user.should_see("Growing...")
+        remember(user)  # while Stop is shown
+        await user.should_see("Grown.", retries=600)
+        # Find a variation you like
+        _element(user, "count").value = 4
+        user.find(marker="vary").click()
+        await user.should_see("Round 1 (from the Grow tab): 4 crystals", retries=900)
+        user.find(marker="thumbnail-fern-star-r1-02").click()
+        user.find(marker="refine").click()
+        await user.should_see("Round 2 (from round 1): 4 crystals", retries=900)
+        user.find(marker="open-fern-star-r2-01").click()
+        await user.should_see("Design: fern-star-r2-01")
+        assert _element(user, "stop_radius").value == 100
+        _element(user, "stop_radius").value = 122
+        user.find(marker="grow").click()
+        # "Grown." is still shown from the first growth, so wait for this crystal's summary
+        await user.should_see("fern-star-r2-01: tip radius 122 sites", retries=600)
+        # Choose a look
+        studio.tabs.set_value(studio.look_tab)
+        _element(user, "look").value = "frosted-glass"
+        await user.should_see("fern-star-r2-01 in this look", retries=100)
+        # Save a print-quality image
+        _element(user, "image_size").value = 256
+        (image,) = await _download(user, "download_image")
+        assert image[1:4] == b"PNG"  # the PNG signature
+        # Prepare the ornament
+        user.find(marker="prepare").click()
+        await user.should_see("Flat part: ", retries=600)
+        # Save the files for making, and keep your work
+        for marker in ("download_3mf", "download_svg", "download_recipe", "download_session"):
+            await _download(user, marker)
+        remember(user)
+
+    _in_studio(scenario)
+    shown = " ".join(seen)
+    missing = sorted(term for term in named if not term.isdigit() and term not in shown)
+    assert not missing, f"the tutorial names labels the studio does not show: {missing}"
 
 
 def test_stop_ends_a_growth_promptly_and_caches_nothing():
