@@ -31,12 +31,15 @@ def test_depth_map_has_the_size_and_area_of_the_crystal(specimen):
     assert top_columns.mean() == pytest.approx((640 - 1) / 2.0, abs=1.0)
 
 
-def test_depth_follows_the_field_above_the_base(specimen):
-    depth_map = specimen.engraving(60.0, base=0.2)
-    on_crystal = depth_map.depth[depth_map.depth > 0.0]
-    # pixels fall between sites, so the deepest one may stop a little short of 1
-    assert on_crystal.min() >= 0.2 - 1e-6 and 0.99 < on_crystal.max() <= 1.0
-    by_age = specimen.engraving(60.0, field="growth_time", base=0.2).depth
+def test_depth_follows_age_and_ridges_above_the_base(specimen):
+    on_crystal = specimen.engraving(60.0).depth
+    on_crystal = on_crystal[on_crystal > 0.0]
+    assert on_crystal.min() >= 0.2 - 1e-6 and on_crystal.max() <= 1.0
+    # the ridges reach their full share, though pixels fall between sites
+    ridges = specimen.engraving(60.0, age_share=0.0, ridges_share=0.8).depth
+    assert 0.99 < ridges.max() <= 1.0
+    # the oldest ice, at the center, is engraved deepest
+    by_age = specimen.engraving(60.0, age_share=0.8, ridges_share=0.0, age="fraction_grown").depth
     middle = by_age.shape[0] // 2
     assert by_age[middle - 2 : middle + 3, middle - 2 : middle + 3].min() > 0.95
 
@@ -73,8 +76,10 @@ def test_saved_maps_keep_depth_resolution_and_recipe(specimen, tmp_path, name, b
 def test_engraving_refuses_bad_values(specimen, tmp_path):
     with pytest.raises(ValueError, match="positive"):
         engraving(specimen.result, 0.0)
-    with pytest.raises(ValueError, match="between 0 and 1"):
-        engraving(specimen.result, 60.0, base=1.5)
+    with pytest.raises(ValueError, match="must not be negative or exceed 1"):
+        engraving(specimen.result, 60.0, base=0.5, age_share=0.4, ridges_share=0.4)
+    with pytest.raises(ValueError, match="must not be negative or exceed 1"):
+        engraving(specimen.result, 60.0, ridges_share=-0.1)
     depth_map = specimen.engraving(60.0)
     with pytest.raises(ValueError, match="8 or 16"):
         depth_map.save(tmp_path / "map.png", bits=12)

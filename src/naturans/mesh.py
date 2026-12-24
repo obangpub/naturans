@@ -6,8 +6,9 @@ written: each edge must join exactly two triangles that meet it in opposite dire
 volume must be positive and match the area of the outline times the thickness, and the size
 must be as asked.
 
-A relief part rises on top with a field of the crystal: its outline extruded to the full
-height is intersected with a closed solid whose top follows the field.
+A relief part rises on top with the crystal, by the age of its ice and by its mass: its
+outline extruded to the full height is intersected with a closed solid whose top follows the
+crystal.
 
 STL files hold only triangles. 3MF files also hold the unit, millimeters, and the recipe and
 provenance of the part as metadata; they are zip archives, written with a fixed date so that
@@ -21,7 +22,7 @@ import xml.etree.ElementTree as ElementTree
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import numpy as np
 import tomli_w
@@ -31,6 +32,7 @@ from shapely.geometry.polygon import orient
 
 from naturans.geometry import METADATA_NAMESPACE, Shape2D, write_sidecar
 from naturans.lattice import Viewport, resample_to_image
+from naturans.look import GrowthTimeScale as AgeScale
 from naturans.provenance import provenance_record
 from naturans.render import growth_time
 from naturans.results import FieldResult
@@ -39,7 +41,6 @@ CORE_NAMESPACE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
 # relative difference allowed between the volume of a mesh and area times thickness
 VOLUME_TOLERANCE = 1e-6
 _ZIP_DATE = (1980, 1, 1, 0, 0, 0)
-ReliefField = Literal["height", "growth_time"]
 # fractions of a sampling step by which relief grids are shifted, tried in turn
 _GRID_SHIFTS = ((3.0 - math.sqrt(5.0)) / 2.0, math.sqrt(2.0) - 1.0, math.pi - 3.0)
 
@@ -107,38 +108,48 @@ def relief(
     shape: Shape2D,
     result: FieldResult,
     base_mm: float,
-    relief_mm: float,
     *,
-    field: ReliefField = "height",
+    age_mm: float = 0.6,
+    ridges_mm: float = 0.6,
+    age: AgeScale = "steps",
+    age_power: float = 1.0,
     resolution_mm: float | None = None,
 ) -> Mesh:
-    """The shape as a part whose top rises with a field of the result it was traced from.
+    """The shape as a part that rises on top with the crystal it was traced from.
 
-    The part is base_mm thick everywhere, and up to relief_mm more on top: "height" raises
-    it with the crystal mass, relative to its 99th percentile over the crystal, as the
-    renderer does, and "growth_time" raises the oldest parts most, so the part rises toward
-    its center. Parts added in preparing it, such as a frame or a loop, stay at base_mm. The
-    field is sampled every resolution_mm (by default, once per lattice spacing, the
-    resolution of the model) and interpolated linearly within each lattice triangle.
+    The part is base_mm thick everywhere, and rises above that in two ways that add up:
+    up to age_mm with the age of the ice, so that it is highest at the center, where the
+    oldest ice is, and up to ridges_mm with the crystal mass, which is highest along the
+    ridges and rims (see age_heights and ridge_heights for age and age_power). Parts added
+    in preparing it, such as a frame or a loop, stay at base_mm. The crystal is sampled every
+    resolution_mm (by default, once per lattice spacing, the resolution of the model) and
+    interpolated linearly within each lattice triangle.
     """
-    if base_mm <= 0.0 or relief_mm <= 0.0:
-        raise ValueError("base_mm and relief_mm must be positive")
+    if base_mm <= 0.0:
+        raise ValueError("base_mm must be positive")
+    if age_mm < 0.0 or ridges_mm < 0.0 or age_mm + ridges_mm <= 0.0:
+        raise ValueError("age_mm and ridges_mm must not be negative, and one must be positive")
     step = shape.spacing_mm if resolution_mm is None else resolution_mm
     if step <= 0.0:
         raise ValueError("resolution_mm must be positive")
+    rise = age_mm * age_heights(result, age, age_power) + ridges_mm * ridge_heights(result)
     reach = max(abs(bound) for bound in shape.geometry.bounds)
     size = 2 * math.ceil(reach / step) + 3
+    outline = Manifold.extrude(_cross_section(shape), base_mm + age_mm + ridges_mm + 1.0)
+    parameters = {
+        "base_mm": base_mm,
+        "age_mm": age_mm,
+        "ridges_mm": ridges_mm,
+        "age": age,
+        "age_power": age_power,
+        "resolution_mm": step,
+    }
+    record = provenance_record("relief", parameters, input_provenance={"shape": shape.provenance})
     # the outline turns the lattice by a quarter turn and scales it by the spacing, so a
-    # viewport with the same turn samples the field in the outline's coordinates
-    outline = Manifold.extrude(_cross_section(shape), base_mm + relief_mm + 1.0)
-    record = provenance_record(
-        "relief",
-        {"base_mm": base_mm, "relief_mm": relief_mm, "field": field, "resolution_mm": step},
-        input_provenance={"shape": shape.provenance},
-    )
-    # the outline's corners lie on the lattice, and a grid that lines up with them makes
-    # the intersection leave separate vertices at one position; a grid shifted by a fraction
-    # of a step that matches nothing on the lattice avoids this
+    # viewport with the same turn samples the crystal in the outline's coordinates; the
+    # outline's corners lie on the lattice, and a grid that lines up with them makes the
+    # intersection leave separate vertices at one position, so the grid is shifted by a
+    # fraction of a step that matches nothing on the lattice
     for shift in _GRID_SHIFTS:
         viewport = Viewport(
             size,
@@ -147,7 +158,7 @@ def relief(
             step / shape.spacing_mm,
             rotation=math.pi / 2.0,
         )
-        heights = base_mm + relief_mm * resample_to_image(relief_values(result, field), viewport)
+        heights = base_mm + resample_to_image(rise, viewport)
         # image rows run downward, so flip them to make y increase with the row
         corner = (shift - (size - 1) / 2.0) * step
         surface = _height_solid(heights[::-1].astype(np.float64), corner, step, floor=-1.0)
@@ -157,16 +168,36 @@ def relief(
     raise ValueError("the relief could not be made without vertices that share a position")
 
 
-def relief_values(result: FieldResult, field: ReliefField) -> np.ndarray:
-    """The field a relief follows, from 0 to 1 on the crystal and 0 off it."""
+def age_heights(result: FieldResult, age: AgeScale = "steps", power: float = 1.0) -> np.ndarray:
+    """The age of the ice at each site, from 0 for the youngest to 1 for the first, raised to
+    power, and 0 off the crystal.
+
+    "steps" measures age by the time since a site froze, as the thickness of ice whose faces
+    thicken at a steady rate would grow; "fraction_grown" by the share of the crystal grown
+    after it, which spreads the heights evenly over the area, since most of a dendrite's area
+    grows late. A power above 1 keeps the height to the oldest ice; below 1, young ice rises
+    quickly too.
+    """
+    if power <= 0.0:
+        raise ValueError("the power of the age must be positive")
     occupied = result.role("occupancy")
-    if field == "height":
-        mass = result.role("height")
-        reference = float(np.percentile(mass[occupied], 99.0))
-        return np.where(occupied, np.clip(mass / reference, 0.0, 1.0), 0.0)
-    if field == "growth_time":
-        return np.where(occupied, 1.0 - growth_time(result), 0.0)
-    raise ValueError(f"unknown relief field {field!r}")
+    return np.where(occupied, (1.0 - growth_time(result, age)) ** power, 0.0)
+
+
+def ridge_heights(result: FieldResult) -> np.ndarray:
+    """The crystal mass at each site, from 0 at its 1st percentile over the crystal to 1 at
+    its 99th, and 0 off the crystal.
+
+    The mass varies little across a crystal (its 99th percentile is commonly well under
+    twice its median), so it is scaled between these percentiles rather than from zero:
+    measured from zero, it would raise the whole crystal to a plateau with low ridges on top.
+    """
+    occupied = result.role("occupancy")
+    mass = result.role("height")
+    low, high = np.percentile(mass[occupied], [1.0, 99.0])
+    if high <= low:
+        return np.zeros(mass.shape)
+    return np.where(occupied, np.clip((mass - low) / (high - low), 0.0, 1.0), 0.0)
 
 
 def _cross_section(shape: Shape2D) -> CrossSection:

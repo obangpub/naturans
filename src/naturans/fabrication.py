@@ -29,7 +29,8 @@ from shapely import MultiPolygon, Point, Polygon, unary_union
 from shapely import buffer as shapely_buffer
 
 from naturans.geometry import ROW_HEIGHT, Shape2D, outline
-from naturans.mesh import Mesh, ReliefField, extrude, relief
+from naturans.look import GrowthTimeScale as AgeScale
+from naturans.mesh import Mesh, extrude, relief
 from naturans.provenance import provenance_record
 from naturans.render import growth_time
 from naturans.results import FieldResult
@@ -233,19 +234,24 @@ class Part:
     def relief(
         self,
         base_mm: float,
-        relief_mm: float,
         *,
-        field: ReliefField = "height",
+        age_mm: float = 0.6,
+        ridges_mm: float = 0.6,
+        age: AgeScale = "steps",
+        age_power: float = 1.0,
         resolution_mm: float | None = None,
     ) -> Mesh:
-        """The prepared outline as a part base_mm thick that rises up to relief_mm more with a
-        field of the crystal; see naturans.mesh.relief."""
+        """The prepared outline as a part base_mm thick that rises up to age_mm more with the
+        age of the ice and up to ridges_mm more with the crystal mass; see
+        naturans.mesh.relief."""
         return relief(
             self.prepared,
             self.result,
             base_mm,
-            relief_mm,
-            field=field,
+            age_mm=age_mm,
+            ridges_mm=ridges_mm,
+            age=age,
+            age_power=age_power,
             resolution_mm=resolution_mm,
         )
 

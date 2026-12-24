@@ -684,7 +684,7 @@ THICKEN_CHOICES = {
     "tapered": "Widen older parts more",
 }
 PART_KINDS = {"flat": "Flat", "relief": "Relief"}
-RELIEF_FIELDS = {"height": "Crystal mass", "growth_time": "Age, oldest highest"}
+AGE_SCALES = {"steps": "Time since the ice froze", "fraction_grown": "Share of the crystal grown"}
 COMPARISON_SIZE = 512
 
 
@@ -734,10 +734,19 @@ class MakeScreen:
                     .classes("w-full gap-0")
                     .bind_visibility_from(self.kind, "value", value="relief")
                 ):
-                    self.rise = ui.number("Relief above the thickness, in mm", value=1.2, min=0.1)
-                    self.rise.classes("w-full").mark("relief")
-                    self.field = ui.select(RELIEF_FIELDS, label="Relief follows", value="height")
-                    self.field.classes("w-full").mark("relief_field")
+                    self.age_mm = ui.number("Rise with age, in mm", value=0.6, min=0.0)
+                    self.age_mm.classes("w-full").mark("relief_age")
+                    self.age_mm.tooltip("the part rises toward its center, where the ice is oldest")
+                    self.ridges_mm = ui.number("Rise along the ridges, in mm", value=0.6, min=0.0)
+                    self.ridges_mm.classes("w-full").mark("relief_ridges")
+                    self.ridges_mm.tooltip("the part rises where the crystal holds the most ice")
+                    self.age_by = ui.select(AGE_SCALES, label="Age measured by", value="steps")
+                    self.age_by.classes("w-full").mark("relief_age_by")
+                    self.age_power = ui.number("Age shape", value=1.0, min=0.05)
+                    self.age_power.classes("w-full").mark("relief_age_power").tooltip(
+                        "1 rises in proportion to age; above 1 keeps the height to the oldest "
+                        "ice; below 1, young ice rises quickly too"
+                    )
                 self.prepare_button = ui.button("Prepare", on_click=self.prepare)
                 self.prepare_button.mark("prepare")
                 self.status = ui.label("").mark("make_status")
@@ -770,8 +779,10 @@ class MakeScreen:
             "loop_mm": self.loop_mm,
             "kind": self.kind,
             "thickness": self.thickness,
-            "relief": self.rise,
-            "relief_field": self.field,
+            "relief_age_mm": self.age_mm,
+            "relief_ridges_mm": self.ridges_mm,
+            "relief_age_by": self.age_by,
+            "relief_age_power": self.age_power,
         }
 
     def file_stem(self) -> str:
@@ -809,8 +820,10 @@ class MakeScreen:
                 mesh = await run.io_bound(
                     part.relief,
                     float(self.thickness.value),
-                    float(self.rise.value),
-                    field=self.field.value,
+                    age_mm=float(self.age_mm.value or 0.0),
+                    ridges_mm=float(self.ridges_mm.value or 0.0),
+                    age=self.age_by.value,
+                    age_power=float(self.age_power.value),
                 )
             else:
                 mesh = await run.io_bound(part.mesh, float(self.thickness.value))

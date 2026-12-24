@@ -15,10 +15,11 @@ from naturans.geometry import outline
 from naturans.lattice import Viewport, hex_distance, resample_to_image
 from naturans.mesh import (
     CORE_NAMESPACE,
+    age_heights,
     check_mesh,
     extrude,
     read_3mf_metadata,
-    relief_values,
+    ridge_heights,
 )
 from naturans.provenance import content_hash
 from naturans.recipe import recipe_from_dict
@@ -134,54 +135,81 @@ def test_broken_meshes_are_refused(part, tmp_path):
         extrude(part.prepared, 0.0)
 
 
-def _integrated_volume(part, base, rise, field, step=0.05):
-    """Volume of a relief by summing the sampled field over a fine grid inside the outline."""
+def _integrated_volume(part, base, age_mm, ridges_mm, age, power, step=0.05):
+    """Volume of a relief by summing its heights over a fine grid inside the outline."""
     shape = part.prepared
     reach = max(abs(bound) for bound in shape.geometry.bounds)
     size = 2 * math.ceil(reach / step) + 1
     viewport = Viewport.centered(size, step / shape.spacing_mm, rotation=math.pi / 2.0)
-    heights = base + rise * resample_to_image(relief_values(part.result, field), viewport)
+    rise = age_mm * age_heights(part.result, age, power) + ridges_mm * ridge_heights(part.result)
+    heights = base + resample_to_image(rise, viewport)
     centers = (np.arange(size) - (size - 1) / 2.0) * step
     x, y = np.meshgrid(centers, -centers)
     return float(heights[shapely.contains_xy(shape.geometry, x, y)].sum()) * step**2
 
 
-@pytest.mark.parametrize("field", ["height", "growth_time"])
-def test_relief_is_closed_and_holds_the_volume_under_its_surface(part, field):
-    mesh = part.relief(1.2, 1.2, field=field)
+@pytest.mark.parametrize(
+    ("age_mm", "ridges_mm", "age", "power"),
+    [(0.6, 0.6, "steps", 1.0), (1.2, 0.0, "fraction_grown", 2.0), (0.0, 1.2, "steps", 1.0)],
+)
+def test_relief_is_closed_and_holds_the_volume_under_its_surface(
+    part, age_mm, ridges_mm, age, power
+):
+    mesh = part.relief(1.2, age_mm=age_mm, ridges_mm=ridges_mm, age=age, age_power=power)
     measured = check_mesh(mesh)
-    assert measured.closed
+    assert measured.closed and measured.shared_positions == 0
     area = part.prepared.area_mm2
     assert area * 1.2 < measured.volume_mm3 < area * 2.4
-    assert measured.volume_mm3 == pytest.approx(_integrated_volume(part, 1.2, 1.2, field), rel=0.01)
+    expected = _integrated_volume(part, 1.2, age_mm, ridges_mm, age, power)
+    assert measured.volume_mm3 == pytest.approx(expected, rel=0.01)
     width, height = part.prepared.size_mm
     assert measured.size_mm[:2] == pytest.approx((width, height), rel=TOLERANCE)
     assert mesh.vertices[:, 2].min() == pytest.approx(0.0, abs=TOLERANCE)
-    # the grid samples between sites, so the highest point may fall a little short of the top
-    assert 2.3 < mesh.vertices[:, 2].max() <= 2.4 + TOLERANCE
-    assert check_mesh(mesh).shared_positions == 0
+    assert mesh.vertices[:, 2].max() <= 1.2 + age_mm + ridges_mm + TOLERANCE
 
 
-def test_growth_time_relief_is_highest_at_the_center_and_flat_on_the_loop(part):
-    mesh = part.relief(1.2, 1.2, field="growth_time")
+def test_age_relief_is_highest_at_the_center_and_flat_on_the_loop(part):
+    mesh = part.relief(1.2, age_mm=1.2, ridges_mm=0.0)
     vertices = mesh.vertices
     near_center = np.hypot(vertices[:, 0], vertices[:, 1]) < 0.5
-    assert vertices[near_center, 2].max() == pytest.approx(2.4, abs=1e-3)
+    # the first site is the oldest, but the grid samples between sites, just short of it
+    assert 2.35 < vertices[near_center, 2].max() <= 2.4 + TOLERANCE
     # the loop sits above the top tip, where there is no crystal
     on_loop = vertices[:, 1] > part.original.geometry.bounds[3] + 0.5
     assert on_loop.any() and vertices[on_loop, 2].max() == pytest.approx(1.2, abs=TOLERANCE)
 
 
+def test_the_default_relief_slopes_from_center_to_tips_with_full_height_ridges(part):
+    """Measured from zero, the crystal mass raised nearly the whole crystal to a plateau at
+    80 % of the rise, with low ridges on top and no shape from center to tip."""
+    occupied = part.result.role("occupancy")
+    ridges = ridge_heights(part.result)[occupied]
+    # the ridges use their whole height
+    assert (ridges < 0.3).mean() > 0.05 and (ridges > 0.9).mean() > 0.05
+    assert ridges.min() == 0.0 and ridges.max() == 1.0
+    # with the default rise from age, the inner third is clearly higher than the outer third
+    rise = 0.6 * age_heights(part.result) + 0.6 * ridge_heights(part.result)
+    size = occupied.shape[0]
+    offsets = np.arange(size) - size // 2
+    distance = np.vectorize(hex_distance)(offsets[:, None], offsets[None, :])
+    reach = part.result.extent
+    inner = occupied & (distance < reach / 3)
+    outer = occupied & (distance > 2 * reach / 3)
+    assert rise[inner].mean() > rise[outer].mean() + 0.2
+
+
 def test_relief_saves_with_its_provenance(part, tmp_path):
-    path = part.relief(1.2, 0.8).save(tmp_path / "relief.3mf")
+    path = part.relief(1.2, age_mm=0.5, ridges_mm=0.3).save(tmp_path / "relief.3mf")
     loaded = trimesh.load(path, force="mesh")
     assert loaded.is_watertight and loaded.is_winding_consistent
     _, record = read_3mf_metadata(path)
     assert record["operation"] == "relief"
     parameters = {
         "base_mm": 1.2,
-        "relief_mm": 0.8,
-        "field": "height",
+        "age_mm": 0.5,
+        "ridges_mm": 0.3,
+        "age": "steps",
+        "age_power": 1.0,
         "resolution_mm": part.prepared.spacing_mm,
     }
     assert record["parameters_hash"] == content_hash(parameters)
@@ -189,12 +217,18 @@ def test_relief_saves_with_its_provenance(part, tmp_path):
 
 
 def test_relief_refuses_bad_values(part):
-    with pytest.raises(ValueError, match="positive"):
-        part.relief(0.0, 1.0)
-    with pytest.raises(ValueError, match="positive"):
-        part.relief(1.2, 1.0, resolution_mm=0.0)
-    with pytest.raises(ValueError, match="unknown relief field"):
-        relief_values(part.result, "temperature")
+    with pytest.raises(ValueError, match="base_mm must be positive"):
+        part.relief(0.0)
+    with pytest.raises(ValueError, match="one must be positive"):
+        part.relief(1.2, age_mm=0.0, ridges_mm=0.0)
+    with pytest.raises(ValueError, match="must not be negative"):
+        part.relief(1.2, age_mm=-0.5)
+    with pytest.raises(ValueError, match="power of the age"):
+        part.relief(1.2, age_power=0.0)
+    with pytest.raises(ValueError, match="resolution_mm must be positive"):
+        part.relief(1.2, resolution_mm=0.0)
+    with pytest.raises(ValueError, match="unknown growth time scale"):
+        age_heights(part.result, "years")
 
 
 def test_meshes_with_vertices_at_one_position_are_refused(part, tmp_path):

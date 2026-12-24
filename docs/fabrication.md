@@ -106,18 +106,26 @@ The mesh is built with the manifold3d library, whose results are closed and mani
 
 ## Relief parts
 
-A relief part keeps the outline but rises on top with the crystal itself:
+A relief part keeps the outline but rises on top with the crystal itself, in two ways that add up: with the age of the ice, so that it is highest at the center, where the oldest ice is, and with the crystal mass, which is highest along the ridges and rims of the branches.
 
 ```python
-part.relief(1.2, 1.2).save("ornament-relief.3mf")                       # crystal mass
-part.relief(1.2, 1.2, field="growth_time").save("ornament-age.3mf")     # oldest parts highest
+part.relief(1.2).save("ornament-relief.3mf")                                # half age, half ridges
+part.relief(1.2, age_mm=1.2, ridges_mm=0).save("ornament-dome.3mf")         # age only
+part.relief(1.2, age_mm=0.8, ridges_mm=0.4, age_power=2).save("ornament-peak.3mf")
 ```
 
 ```bash
-naturans prepare result.npz ornament-relief.3mf --process fdm-0.4mm --diameter 90 --thickness 1.2 --relief 1.2
+naturans prepare result.npz ornament-relief.3mf --process fdm-0.4mm --diameter 90 --thickness 1.2 --age 0.6 --ridges 0.6
 ```
 
-The part is 1.2 mm thick everywhere and up to 1.2 mm more on top. With `"height"`, the default, the top follows the crystal mass, relative to its 99th percentile over the crystal, as the renderer does, so ridges rise along the branches. With `"growth_time"`, the oldest parts are highest and the part rises toward its center. Area added in preparing the part, such as a frame or a loop, stays at the base thickness.
+The part is 1.2 mm thick everywhere, rises up to `age_mm` (0.6 mm by default) with age, and up to `ridges_mm` (also 0.6 mm) along the ridges. Area added in preparing the part, such as a frame or a loop, stays at the base thickness.
+
+| Setting | What it does |
+| ------- | ------------- |
+| `age` | How age is measured: `"steps"`, the default, by the time since the ice froze, as the thickness of ice whose faces thicken at a steady rate would grow; `"fraction_grown"` by the share of the crystal grown after it, which spreads the heights more evenly over the area, since most of a dendrite's area grows late |
+| `age_power` | How height follows age: 1 rises in proportion to age; above 1 keeps the height to the oldest ice; below 1 raises young ice quickly too |
+
+The ridges follow the crystal mass scaled between its 1st and 99th percentiles over the crystal. The mass varies little across a crystal, commonly by well under a factor of two, so scaled from zero it would raise nearly the whole crystal to a plateau, with low ridges on top. The model is two-dimensional, so neither the age nor the mass is a thickness the model computes: raising older ice, or ice where more mass collected, is a choice about how to turn a flat crystal into a solid one.
 
 The field is sampled once per lattice spacing, the resolution of the model, and interpolated within each lattice triangle; `resolution_mm` changes the spacing. The part is the outline extruded to the full height, cut by a closed solid whose top follows the field, so it is closed and manifold like the flat part. Detail finer than the nozzle or the layer height still prints, but softened.
 
@@ -128,10 +136,10 @@ flake.engraving(90).save("dendrite-engraving.png")
 ```
 
 ```bash
-naturans engrave result.npz dendrite-engraving.png --diameter 90 [--field growth_time] [--pixel 0.1] [--bits 16]
+naturans engrave result.npz dendrite-engraving.png --diameter 90 [--age 0.4] [--ridges 0.4] [--pixel 0.1] [--bits 16]
 ```
 
-A depth map is a grayscale image of the crystal at its physical size in which darker means deeper, as laser software in grayscale mode expects; the paper around the crystal stays white. The whole crystal is engraved at least to `base`, a fifth of the full depth by default, so that its outline shows, and deeper with the field, as in a relief: crystal mass by default, or `"growth_time"` for the oldest parts deepest.
+A depth map is a grayscale image of the crystal at its physical size in which darker means deeper, as laser software in grayscale mode expects; the paper around the crystal stays white. Depths are shares of the deepest engraving, as in a relief: the whole crystal is engraved at least to `base`, a fifth of the full depth by default, so that its outline shows, then deeper by up to `age_share` with the age of the ice and by up to `ridges_share` along the ridges, two fifths each by default. `age` and `age_power` work as for reliefs.
 
 Pixels are 0.1 mm wide by default, 254 dots per inch, and the image records its resolution, so laser software places it at the right size. PNG files have 8 or 16 bits per pixel and TIFF files 16; both carry the recipe and provenance, and neither carries a color profile, since the gray levels are depths, not colors.
 

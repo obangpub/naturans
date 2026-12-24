@@ -70,10 +70,10 @@ A flat ornament 2.4 mm thick is twelve layers at a layer height of 0.2 mm:
 part.mesh(2.4).save("ornament.3mf")
 ```
 
-For a part that catches the light, raise the crystal in relief instead: 1.2 mm everywhere, and up to 1.2 mm more where the crystal is thickest. The loop stays flat.
+For a part that catches the light, raise the crystal in relief instead: 1.2 mm everywhere, up to 0.6 mm more toward the center, where the ice is oldest, and up to 0.6 mm more along the ridges of the branches. The loop stays flat.
 
 ```python
-part.relief(1.2, 1.2).save("ornament-relief.3mf")
+part.relief(1.2, age_mm=0.6, ridges_mm=0.6).save("ornament-relief.3mf")
 ```
 
 Open either file in your slicer. The part lies flat on the build plate, centered, in millimeters, so it needs no supports and no scaling. The 3MF file also holds the recipe, so `nat.grow` can regrow the crystal from it years later, and a record of every step from the growth to the part.

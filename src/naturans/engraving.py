@@ -20,7 +20,8 @@ from PIL import Image
 from PIL.PngImagePlugin import PngInfo
 
 from naturans.lattice import Viewport, resample_to_image
-from naturans.mesh import ReliefField, relief_values
+from naturans.look import GrowthTimeScale as AgeScale
+from naturans.mesh import age_heights, ridge_heights
 from naturans.provenance import provenance_record
 from naturans.render import PNG_PROVENANCE_KEY, PNG_RECIPE_KEY
 from naturans.results import FieldResult, result_hash
@@ -80,37 +81,47 @@ def engraving(
     result: FieldResult,
     diameter_mm: float,
     *,
-    field: ReliefField = "height",
-    pixel_mm: float = 0.1,
     base: float = 0.2,
+    age_share: float = 0.4,
+    ridges_share: float = 0.4,
+    age: AgeScale = "steps",
+    age_power: float = 1.0,
+    pixel_mm: float = 0.1,
     margin_mm: float = 2.0,
 ) -> Engraving:
     """A depth map of the crystal at diameter_mm from tip to tip, with pixels pixel_mm wide.
 
-    The whole crystal is engraved at least to base, so that its outline shows, and deeper
-    with the field, as in a relief: "height" follows the crystal mass, relative to its 99th
-    percentile over the crystal, and "growth_time" engraves the oldest parts deepest. The map
-    is a square with margin_mm of paper around the crystal, centered on it, with the outline
-    where the occupancy, interpolated between sites, reaches one half, as in rendering.
+    Depths are shares of the deepest engraving, as in a relief: the whole crystal is engraved
+    at least to base, so that its outline shows, and deeper by up to age_share with the age
+    of the ice, deepest at the center, and by up to ridges_share with the crystal mass, along
+    the ridges and rims (see naturans.mesh.age_heights and ridge_heights for age and
+    age_power). The three shares add up to at most 1. The map is a square with margin_mm of
+    paper around the crystal, centered on it, with the outline where the occupancy,
+    interpolated between sites, reaches one half, as in rendering.
     """
     if diameter_mm <= 0.0 or pixel_mm <= 0.0:
         raise ValueError("diameter_mm and pixel_mm must be positive")
-    if not 0.0 <= base <= 1.0:
-        raise ValueError("base must be between 0 and 1")
+    shares = (base, age_share, ridges_share)
+    if min(shares) < 0.0 or sum(shares) > 1.0 + 1e-9:
+        raise ValueError("base, age_share, and ridges_share must not be negative or exceed 1")
     spacing_mm = diameter_mm / (2.0 * result.extent + 1.0)
     size = math.ceil((diameter_mm + 2.0 * margin_mm) / pixel_mm)
     # the same quarter turn as the outline, so a branch points up
     viewport = Viewport.centered(size, pixel_mm / spacing_mm, rotation=math.pi / 2.0)
     occupied = resample_to_image(result.role("occupancy").astype(np.float64), viewport) >= 0.5
-    values = resample_to_image(relief_values(result, field), viewport)
-    depth = np.where(occupied, base + (1.0 - base) * np.clip(values, 0.0, 1.0), 0.0)
+    rise = age_share * age_heights(result, age, age_power) + ridges_share * ridge_heights(result)
+    values = resample_to_image(rise, viewport)
+    depth = np.where(occupied, np.clip(base + values, 0.0, 1.0), 0.0)
     record = provenance_record(
         "engrave",
         {
             "diameter_mm": diameter_mm,
-            "field": field,
-            "pixel_mm": pixel_mm,
             "base": base,
+            "age_share": age_share,
+            "ridges_share": ridges_share,
+            "age": age,
+            "age_power": age_power,
+            "pixel_mm": pixel_mm,
             "margin_mm": margin_mm,
         },
         inputs={"result": result_hash(result)},

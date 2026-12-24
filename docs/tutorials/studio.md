@@ -65,7 +65,7 @@ Every crystal has branches that taper to nothing and side branches held on by na
 
 The report on the right shows the check before and after, and every change with the area it added. At a tip radius of 122 sites, fern-star can be made as it is, so the only change is the loop, drawn in red. A larger crystal has narrower branches at the same diameter: try **Prepare** after growing fern-star at 200 sites, and the report shows how much the branches had to be widened.
 
-Under **Part**, **Flat** makes an ornament of even thickness; **Relief** raises the crystal on top, highest where its ice is thickest. The line under the report gives the part's size and confirms that it is closed, so a slicer can print it.
+Under **Part**, **Flat** makes an ornament of even thickness; **Relief** raises the crystal on top, toward the center, where the ice is oldest, and along the ridges of the branches; **Rise with age** and **Rise along the ridges** set how much of each. The line under the report gives the part's size and confirms that it is closed, so a slicer can print it.
 
 ## Save the files for making
 

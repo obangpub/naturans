@@ -330,10 +330,10 @@ def test_prepare_writes_a_relief_part(tmp_path, monkeypatch, capsys):
         60,
         "--thickness",
         1.2,
-        "--relief",
+        "--age",
         0.8,
-        "--relief-field",
-        "growth_time",
+        "--age-by",
+        "fraction_grown",
     )
     capsys.readouterr()
     loaded = trimesh.load(part_path, force="mesh")

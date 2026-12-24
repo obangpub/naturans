@@ -116,11 +116,12 @@ def main() -> None:
     engrave.add_argument("image", type=Path, help="depth map: .png, .tif, or .tiff")
     engrave.add_argument("--diameter", type=float, required=True, help="tip-to-tip size in mm")
     engrave.add_argument(
-        "--field",
-        choices=["height", "growth_time"],
-        default="height",
-        help="what the depth follows: crystal mass, or age with the oldest parts deepest",
+        "--age", type=float, default=0.4, help="share of the depth that follows age, 0 to 1"
     )
+    engrave.add_argument(
+        "--ridges", type=float, default=0.4, help="share of the depth that follows ridges, 0 to 1"
+    )
+    _add_age_arguments(engrave)
     engrave.add_argument("--pixel", type=float, default=0.1, help="pixel size in mm")
     engrave.add_argument(
         "--base", type=float, default=0.2, help="least depth on the crystal, 0 to 1"
@@ -164,14 +165,12 @@ def main() -> None:
         "--thickness", type=float, help="part thickness in mm, for .stl and .3mf"
     )
     prepare_command.add_argument(
-        "--relief", type=float, help="relief in mm above the thickness, for .stl and .3mf"
+        "--age", type=float, help="relief in mm above the thickness, rising with age"
     )
     prepare_command.add_argument(
-        "--relief-field",
-        choices=["height", "growth_time"],
-        default="height",
-        help="what the relief follows: crystal mass, or age with the oldest parts highest",
+        "--ridges", type=float, help="relief in mm above the thickness, along the ridges"
     )
+    _add_age_arguments(prepare_command)
     prepare_command.add_argument("--process", required=True, help="process profile id")
     prepare_command.add_argument("--diameter", type=float, required=True, help="tip to tip, mm")
     prepare_command.add_argument("--prune", type=float, help="remove narrow spurs shorter, mm")
@@ -339,13 +338,31 @@ def _parse_vary(item: str) -> tuple[str, list[float]]:
     return name, [float(value) for value in text.split(",")]
 
 
+def _add_age_arguments(command: argparse.ArgumentParser) -> None:
+    command.add_argument(
+        "--age-by",
+        choices=["steps", "fraction_grown"],
+        default="steps",
+        help="age as the time since the ice froze, or as the share of the crystal grown after it",
+    )
+    command.add_argument(
+        "--age-power",
+        type=float,
+        default=1.0,
+        help="above 1 keeps the height to the oldest ice; below 1, young ice rises quickly too",
+    )
+
+
 def _engrave(arguments: argparse.Namespace) -> None:
     depth_map = engraving(
         load_result(arguments.result),
         arguments.diameter,
-        field=arguments.field,
-        pixel_mm=arguments.pixel,
         base=arguments.base,
+        age_share=arguments.age,
+        ridges_share=arguments.ridges,
+        age=arguments.age_by,
+        age_power=arguments.age_power,
+        pixel_mm=arguments.pixel,
     )
     depth_map.save(arguments.image, bits=arguments.bits)
     pixels = depth_map.depth.shape[0]
@@ -417,10 +434,16 @@ def _prepare(arguments: argparse.Namespace) -> None:
     if arguments.output.suffix in (".stl", ".3mf"):
         if arguments.thickness is None:
             raise SystemExit(f"{arguments.output}: a printed part needs --thickness")
-        if arguments.relief is None:
+        if arguments.age is None and arguments.ridges is None:
             part.mesh(arguments.thickness).save(arguments.output)
         else:
-            mesh = part.relief(arguments.thickness, arguments.relief, field=arguments.relief_field)
+            mesh = part.relief(
+                arguments.thickness,
+                age_mm=arguments.age or 0.0,
+                ridges_mm=arguments.ridges or 0.0,
+                age=arguments.age_by,
+                age_power=arguments.age_power,
+            )
             mesh.save(arguments.output)
     else:
         part.save(arguments.output)

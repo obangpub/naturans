@@ -345,7 +345,8 @@ def test_make_tab_prepares_the_grown_crystal_as_the_api_does():
 
         _element(user, "part_kind").value = "relief"
         _element(user, "thickness").value = 1.2
-        _element(user, "relief").value = 0.8
+        _element(user, "relief_age").value = 0.8
+        _element(user, "relief_ridges").value = 0.0
         user.find(marker="prepare").click()
         await user.should_see("Relief part: ", retries=600)
         assert studio.make.mesh.vertices[:, 2].max() <= 2.0 + 1e-5
