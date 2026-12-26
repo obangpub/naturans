@@ -6,6 +6,7 @@ from naturans.api import (
     Specimen,
     Sweep,
     explore,
+    fabricate,
     fit,
     grow,
     load,
@@ -26,19 +27,21 @@ from naturans.look import (
 )
 from naturans.mesh import Mesh, MeshCheck, check_mesh, extrude, relief
 from naturans.presets import Preset, get_preset, presets
-from naturans.recipe import Recipe, load_recipe, save_recipe
+from naturans.recipe import Fabrication, Recipe, ReliefSettings, load_recipe, save_recipe
 
 __all__ = [
     "Preset",
     "Descriptors",
     "FabricationCheck",
     "Engraving",
+    "Fabrication",
     "Fit",
     "Mesh",
     "MeshCheck",
     "Part",
     "Process",
     "Recipe",
+    "ReliefSettings",
     "RenderSettings",
     "Rendering",
     "Shape2D",
@@ -49,6 +52,7 @@ __all__ = [
     "engraving",
     "explore",
     "extrude",
+    "fabricate",
     "fit",
     "get_process",
     "get_look",

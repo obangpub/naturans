@@ -2,7 +2,8 @@
 
 A recipe names the design and holds a [model] section, with the model's id and version, the
 seed, the physical parameters, the numerical settings, and an optional schedule of changes,
-and an optional [render] section with the look (see look.py). Recipes are read and written as
+an optional [render] section with the look (see look.py), and an optional [fabrication]
+section that says how the design is made (see Fabrication). Recipes are read and written as
 TOML or JSON, chosen by the file suffix.
 
 Saving writes every entry of the model section and the look, so a saved recipe does not
@@ -53,7 +54,7 @@ from naturans.config import (
     check_stop_radius,
     growth_config_from_dict,
 )
-from naturans.look import RenderSettings
+from naturans.look import GrowthTimeScale, RenderSettings
 
 _SETTINGS = ConfigDict(extra="forbid")
 _KINETICS_NAMES = tuple(field.name for field in fields(Kinetics))
@@ -139,14 +140,95 @@ class ModelSection:
 
 
 @dataclass(frozen=True, config=_SETTINGS)
+class ReliefSettings:
+    """A printed part that rises on top with the crystal (see naturans.mesh.relief)."""
+
+    age_mm: Annotated[
+        float,
+        Field(ge=0.0, description="rise in mm with the age of the ice, highest at the center"),
+    ] = 0.6
+    ridges_mm: Annotated[
+        float, Field(ge=0.0, description="rise in mm along the ridges, with the crystal mass")
+    ] = 0.6
+    age: Annotated[
+        GrowthTimeScale,
+        Field(description='age by the "steps" since the ice froze, or by "fraction_grown"'),
+    ] = "steps"
+    age_power: Annotated[
+        float,
+        Field(
+            gt=0.0,
+            description="1 rises in proportion to age; above 1 keeps the height to the oldest ice",
+        ),
+    ] = 1.0
+
+    @model_validator(mode="after")
+    def _rises(self) -> "ReliefSettings":
+        if self.age_mm + self.ridges_mm <= 0.0:
+            raise ValueError("a relief needs age_mm or ridges_mm above zero")
+        return self
+
+
+@dataclass(frozen=True, config=_SETTINGS)
+class Fabrication:
+    """How the design is made: the process and size, the fixes, and the printed part.
+
+    The fixes are those of naturans.fabrication.prepare. thickness_mm is needed for a printed
+    part, and relief, when given, raises its top; outlines for cutting need neither.
+    """
+
+    process: Annotated[str, Field(min_length=1, description="process profile, such as fdm-0.4mm")]
+    diameter_mm: Annotated[float, Field(gt=0.0, description="size from tip to tip, in mm")]
+    thicken: Annotated[
+        Literal["uniform", "tapered", "none"],
+        Field(
+            description='widen narrow parts evenly ("uniform"), older parts more ("tapered"), '
+            'or not at all ("none")'
+        ),
+    ] = "uniform"
+    taper: Annotated[
+        float,
+        Field(ge=0.0, lt=2.0, description="how much more older parts are widened, if tapered"),
+    ] = 0.5
+    prune_mm: Annotated[
+        float | None, Field(gt=0.0, description="remove narrow spurs shorter than this, in mm")
+    ] = None
+    frame_mm: Annotated[
+        float | None, Field(gt=0.0, description="add a ring of this width through the tips, in mm")
+    ] = None
+    loop_hole_mm: Annotated[
+        float | None, Field(gt=0.0, description="add a hanging loop with a hole this wide, in mm")
+    ] = None
+    thickness_mm: Annotated[
+        float | None, Field(gt=0.0, description="thickness of a printed part, in mm")
+    ] = None
+    relief: Annotated[
+        ReliefSettings | None, Field(description="raise the top of a printed part")
+    ] = None
+
+    @field_validator("process")
+    @classmethod
+    def _known_process(cls, process: str) -> str:
+        # imported here, since the fabrication module itself reads recipes
+        from naturans.fabrication import processes
+
+        known = [profile.id for profile in processes()]
+        if process not in known:
+            raise ValueError(f"unknown process {process!r}; known: {', '.join(known)}")
+        return process
+
+
+@dataclass(frozen=True, config=_SETTINGS)
 class Recipe:
-    """A design: a named model run and the look it is rendered with."""
+    """A design: a named model run, the look it is rendered with, and, optionally, how it is
+    made."""
 
     name: Annotated[str, Field(min_length=1, description="name of the design")]
     model: Annotated[ModelSection, Field(description="the model run")]
     render: Annotated[RenderSettings, Field(description="the look")] = Field(
         default_factory=RenderSettings
     )
+    fabrication: Annotated[Fabrication | None, Field(description="how the design is made")] = None
 
 
 _RECIPE_ADAPTER = TypeAdapter(Recipe)
@@ -166,13 +248,23 @@ def recipe_from_dict(document: dict[str, Any]) -> Recipe:
 
 
 def recipe_to_dict(recipe: Recipe) -> dict[str, Any]:
-    """The recipe as plain data. Schedule entries hold only what they change."""
+    """The recipe as plain data. Schedule entries hold only what they change, and the
+    fabrication section, which is optional, only the entries it sets."""
     document = _RECIPE_ADAPTER.dump_python(recipe, mode="json")
     document["model"]["schedule"] = [
         {key: value for key, value in change.items() if value is not None}
         for change in document["model"]["schedule"]
     ]
+    document.pop("fabrication")
+    if recipe.fabrication is not None:
+        document["fabrication"] = fabrication_to_dict(recipe.fabrication)
     return document
+
+
+def fabrication_to_dict(fabrication: Fabrication) -> dict[str, Any]:
+    """A fabrication section as plain data, with only the entries it sets."""
+    document = TypeAdapter(Fabrication).dump_python(fabrication, mode="json")
+    return {key: value for key, value in document.items() if value is not None}
 
 
 def load_recipe(path: str | Path) -> Recipe:

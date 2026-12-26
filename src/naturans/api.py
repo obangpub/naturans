@@ -27,11 +27,13 @@ from naturans.fabrication import (
     get_process,
     prepare,
 )
+from naturans.fabrication import fabricate as fabricate_result
 from naturans.geometry import Shape2D, outline
 from naturans.look import RenderSettings, get_look, load_render_settings
 from naturans.presets import DOMAIN_RATIO, Preset, get_preset
 from naturans.raster import encode_srgb8
 from naturans.recipe import (
+    Fabrication,
     Recipe,
     growth_config,
     load_recipe,
@@ -97,6 +99,14 @@ class Specimen:
         """Prepare the outline for a process, with the fixes named in fabrication.prepare."""
         profile = get_process(process) if isinstance(process, str) else process
         return prepare(self.result, profile, diameter_mm, **fixes)
+
+    def fabricate(self, settings: Fabrication | None = None) -> Part:
+        """Make the part that the recipe's fabrication section, or settings, asks for; see
+        fabrication.fabricate. The part's files carry the recipe with that section."""
+        settings = settings or self.recipe.fabrication
+        if settings is None:
+            raise ValueError(f"{self.name}: the recipe has no fabrication section")
+        return fabricate_result(self.result, settings, replace(self.recipe, fabrication=settings))
 
     def save(self, path: str | Path) -> Path:
         """Save the result as an .npz result file, or the recipe as a .toml or .json file."""
@@ -301,6 +311,12 @@ class Fit:
     @property
     def passed(self) -> bool:
         return self.check.passed
+
+
+def fabricate(source: RecipeSource) -> Part:
+    """Grow a design and make the part its recipe's fabrication section asks for:
+    grow(source).fabricate()."""
+    return grow(source).fabricate()
 
 
 def fit(

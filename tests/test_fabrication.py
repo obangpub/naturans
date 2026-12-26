@@ -203,3 +203,63 @@ def test_a_design_that_already_passes_is_not_thickened():
     part = found.specimen.prepare("fdm-0.4mm", 90.0, loop_hole_mm=3.0)
     assert part.before.passed and part.after.passed
     assert [change.operation for change in part.changes] == ["loop"]
+
+
+@pytest.fixture(scope="module")
+def ornament_recipe():
+    from naturans.recipe import Fabrication, ReliefSettings
+
+    base = nat.api.with_changes(nat.get_preset("fern-star").recipe, stop_radius=100)
+    section = Fabrication(
+        process="fdm-0.4mm",
+        diameter_mm=60.0,
+        frame_mm=1.6,
+        loop_hole_mm=3.0,
+        thickness_mm=1.2,
+        relief=ReliefSettings(age_mm=0.8, ridges_mm=0.4),
+    )
+    return dataclasses.replace(base, fabrication=section)
+
+
+def test_fabricate_makes_what_the_section_asks_for(ornament_recipe):
+    specimen = nat.grow(ornament_recipe)
+    part = specimen.fabricate()
+    expected = specimen.prepare("fdm-0.4mm", 60.0, frame_mm=1.6, loop_hole_mm=3.0)
+    assert part.report() == expected.report()
+    solid = part.solid()
+    assert solid.vertices[:, 2].max() <= 1.2 + 0.8 + 0.4 + 1e-5
+    explicit = expected.relief(1.2, age_mm=0.8, ridges_mm=0.4)
+    np.testing.assert_array_equal(solid.vertices, explicit.vertices)
+
+
+def test_part_files_carry_the_recipe_that_makes_them_again(ornament_recipe, tmp_path):
+    import tomllib
+
+    from naturans.geometry import read_svg_metadata
+    from naturans.mesh import read_3mf_metadata
+    from naturans.recipe import recipe_from_dict
+
+    part = nat.fabricate(ornament_recipe)
+    for suffix in (".svg", ".3mf"):
+        first = part.save(tmp_path / f"first{suffix}")
+        if suffix == ".svg":
+            recipe_text, _ = read_svg_metadata(first)
+        else:
+            recipe_text, _ = read_3mf_metadata(first)
+        carried = recipe_from_dict(tomllib.loads(recipe_text))
+        assert carried == ornament_recipe
+        again = nat.fabricate(carried).save(tmp_path / f"again{suffix}")
+        assert again.read_bytes() == first.read_bytes()
+
+
+def test_printed_parts_need_a_thickness(ornament_recipe, tmp_path):
+    from naturans.recipe import Fabrication
+
+    section = Fabrication(process="fdm-0.4mm", diameter_mm=60.0)
+    part = nat.grow(ornament_recipe).fabricate(section)
+    assert part.save(tmp_path / "outline.svg").is_file()
+    with pytest.raises(ValueError, match="needs its thickness"):
+        part.save(tmp_path / "part.3mf")
+    without = dataclasses.replace(ornament_recipe, fabrication=None)
+    with pytest.raises(ValueError, match="no fabrication section"):
+        nat.grow(without).fabricate()

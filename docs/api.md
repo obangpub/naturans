@@ -30,6 +30,7 @@
 ```{eval-rst}
 .. autoclass:: naturans.Shape2D
    :members: save, area_mm2, size_mm
+.. autofunction:: naturans.fabricate
 .. autofunction:: naturans.fit
 .. autoclass:: naturans.Fit
 .. autofunction:: naturans.processes
@@ -37,7 +38,7 @@
 .. autoclass:: naturans.Process
 .. autoclass:: naturans.FabricationCheck
 .. autoclass:: naturans.Part
-   :members: report, save, save_comparison, mesh, relief
+   :members: report, save, solid, save_comparison, comparison, mesh, relief
 .. autoclass:: naturans.Mesh
    :members: save
 .. autofunction:: naturans.extrude
@@ -56,6 +57,8 @@
 .. autofunction:: naturans.get_preset
 .. autoclass:: naturans.Preset
 .. autoclass:: naturans.Recipe
+.. autoclass:: naturans.Fabrication
+.. autoclass:: naturans.ReliefSettings
 .. autofunction:: naturans.load_recipe
 .. autofunction:: naturans.save_recipe
 .. autofunction:: naturans.looks

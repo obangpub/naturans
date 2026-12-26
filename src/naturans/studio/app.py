@@ -23,7 +23,7 @@ from pydantic import ValidationError
 
 from naturans.api import Specimen, explore, grow, with_changes
 from naturans.explore import SYMBOLS
-from naturans.fabrication import Part, get_process, prepare, processes
+from naturans.fabrication import Part, fabricate, processes
 from naturans.geometry import sidecar_path
 from naturans.look import (
     Background,
@@ -46,13 +46,16 @@ from naturans.look import (
 from naturans.mesh import Mesh, check_mesh
 from naturans.presets import get_preset, presets
 from naturans.recipe import (
+    Fabrication,
     Recipe,
+    ReliefSettings,
     SnowCrystalNumerics,
     SnowCrystalParameters,
     load_recipe,
     recipe_to_dict,
 )
 from naturans.render import IMAGE_SUFFIXES, read_image_recipe
+from naturans.results import result_hash
 from naturans.studio.forms import FormField, form_fields, read_form
 from naturans.studio.session import (
     SESSION_SUFFIX,
@@ -148,8 +151,11 @@ class Studio:
         return Session(self.current_recipe(), self.make.settings(), self.gallery.rounds, shown)
 
     async def open_design(self, recipe: Recipe) -> None:
-        """Make a recipe, with its look, the current design, and grow it."""
-        self.growing.load_recipe(recipe)
+        """Make a recipe, with its look, the current design, and grow it; a fabrication section
+        sets the Make tab's choices."""
+        if recipe.fabrication is not None:
+            self.make.apply_fabrication(recipe.fabrication)
+        self.growing.load_recipe(replace(recipe, fabrication=None))
         self.tabs.set_value(self.grow_tab)
         await self.growing.grow()
 
@@ -697,6 +703,9 @@ class MakeScreen:
         self.part: Part | None = None
         self.mesh: Mesh | None = None
         self.busy = False
+        # whether recipes saved from the studio carry this tab's choices: once a part has
+        # been prepared, or a design opened with a fabrication section
+        self.used = False
 
     def build(self) -> None:
         with ui.row().classes("w-full no-wrap items-start gap-8"):
@@ -794,39 +803,69 @@ class MakeScreen:
             f"{self.part.diameter_mm:g}mm{relief}"
         )
 
+    def fabrication(self) -> Fabrication:
+        """The choices on this tab as a recipe's fabrication section; raises ValidationError,
+        naming the setting, if one is wrong."""
+        relief = None
+        if self.kind.value == "relief":
+            relief = ReliefSettings(
+                age_mm=float(self.age_mm.value or 0.0),
+                ridges_mm=float(self.ridges_mm.value or 0.0),
+                age=self.age_by.value,
+                age_power=float(self.age_power.value or 0.0),
+            )
+        return Fabrication(
+            process=self.process.value,
+            diameter_mm=float(self.diameter.value or 0.0),
+            thicken=self.thicken.value,
+            prune_mm=float(self.prune_mm.value) if self.prune.value else None,
+            frame_mm=float(self.frame_mm.value) if self.frame.value else None,
+            loop_hole_mm=float(self.loop_mm.value) if self.loop.value else None,
+            thickness_mm=float(self.thickness.value or 0.0),
+            relief=relief,
+        )
+
+    def apply_fabrication(self, settings: Fabrication) -> None:
+        """Set this tab's choices from a recipe's fabrication section."""
+        self.used = True
+        self.process.value = settings.process
+        self.diameter.value = settings.diameter_mm
+        self.thicken.value = settings.thicken
+        for switch, number, value in (
+            (self.prune, self.prune_mm, settings.prune_mm),
+            (self.frame, self.frame_mm, settings.frame_mm),
+            (self.loop, self.loop_mm, settings.loop_hole_mm),
+        ):
+            switch.value = value is not None
+            if value is not None:
+                number.value = value
+        if settings.thickness_mm is not None:
+            self.thickness.value = settings.thickness_mm
+        self.kind.value = "flat" if settings.relief is None else "relief"
+        if settings.relief is not None:
+            self.age_mm.value = settings.relief.age_mm
+            self.ridges_mm.value = settings.relief.ridges_mm
+            self.age_by.value = settings.relief.age
+            self.age_power.value = settings.relief.age_power
+
     async def prepare(self) -> None:
         specimen = self.studio.growing.specimen
         if specimen is None:
             ui.notify("Grow a crystal on the Grow tab first.", type="warning")
             return
-        process = get_process(self.process.value)
-        diameter = float(self.diameter.value or 0.0)
+        try:
+            settings = self.fabrication()
+            design = replace(self.studio.current_recipe(), fabrication=settings)
+        except (ValidationError, TypeError, ValueError) as error:
+            ui.notify(error_message(error), type="negative", multi_line=True)
+            return
         self.busy = True
         self.prepare_button.disable()
-        self.status.text = f"Preparing {specimen.name} for {process.id}..."
+        self.status.text = f"Preparing {specimen.name} for {settings.process}..."
         try:
-            part = await run.io_bound(
-                prepare,
-                specimen.result,
-                process,
-                diameter,
-                prune_mm=float(self.prune_mm.value) if self.prune.value else None,
-                thicken=None if self.thicken.value == "none" else self.thicken.value,
-                frame_mm=float(self.frame_mm.value) if self.frame.value else None,
-                loop_hole_mm=float(self.loop_mm.value) if self.loop.value else None,
-            )
+            part = await run.io_bound(fabricate, specimen.result, settings, design)
             image = await run.io_bound(part.comparison, COMPARISON_SIZE)
-            if self.kind.value == "relief":
-                mesh = await run.io_bound(
-                    part.relief,
-                    float(self.thickness.value),
-                    age_mm=float(self.age_mm.value or 0.0),
-                    ridges_mm=float(self.ridges_mm.value or 0.0),
-                    age=self.age_by.value,
-                    age_power=float(self.age_power.value),
-                )
-            else:
-                mesh = await run.io_bound(part.mesh, float(self.thickness.value))
+            mesh = await run.io_bound(part.solid)
             measured = await run.io_bound(check_mesh, mesh)
         except (ValidationError, TypeError, ValueError) as error:
             ui.notify(error_message(error), type="negative", multi_line=True)
@@ -835,6 +874,7 @@ class MakeScreen:
         finally:
             self.busy = False
             self.prepare_button.enable()
+        self.used = True
         self.part, self.mesh = part, mesh
         self.comparison.set_source(image)
         self.report.text = part.report()
@@ -845,7 +885,9 @@ class MakeScreen:
             f"{measured.volume_mm3:.0f} cubic mm, {measured.triangles} triangles, {closed}"
         )
         verdict = "can be made" if part.after.passed else "cannot be made as it is"
-        self.status.text = f"{specimen.name} for {process.id} at {diameter:g} mm: {verdict}."
+        self.status.text = (
+            f"{specimen.name} for {settings.process} at {settings.diameter_mm:g} mm: {verdict}."
+        )
 
 
 IMAGE_FORMATS = {"png": "PNG", "tif": "TIFF"}
@@ -917,6 +959,12 @@ class ExportScreen:
         except (ValidationError, TypeError, ValueError) as error:
             ui.notify(error_message(error), type="negative", multi_line=True)
             return
+        if self.studio.make.used:
+            try:
+                recipe = replace(recipe, fabrication=self.studio.make.fabrication())
+            except (ValidationError, TypeError, ValueError) as error:
+                ui.notify(error_message(error), type="negative", multi_line=True)
+                return
         data = tomli_w.dumps(recipe_to_dict(recipe)).encode("utf-8")
         ui.download.content(data, f"{recipe.name}.toml", "application/toml")
         self.status.text = f"Downloaded {recipe.name}.toml"
@@ -955,7 +1003,7 @@ class ExportScreen:
         if make.part is None or make.mesh is None:
             ui.notify("Prepare a part on the Make tab first.", type="warning")
             return
-        if make.part.original.recipe != specimen.result.recipe:
+        if result_hash(make.part.result) != result_hash(specimen.result):
             ui.notify(
                 "The part was prepared from another crystal; prepare it again.", type="warning"
             )

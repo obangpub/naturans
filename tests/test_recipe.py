@@ -305,3 +305,50 @@ def test_recipes_are_frozen_and_validated_in_code():
     with pytest.raises(ValidationError):
         replace(recipe.model.parameters, rho=-1.0)
     assert isinstance(replace(recipe, render=RenderSettings(layers=(GlowLayer(),))), Recipe)
+
+
+def _with_fabrication(**section):
+    from naturans.presets import get_preset
+
+    document = recipe_to_dict(get_preset("fern-star").recipe)
+    document["fabrication"] = {"process": "fdm-0.4mm", "diameter_mm": 90, **section}
+    return document
+
+
+def test_recipes_without_a_fabrication_section_are_written_without_one():
+    from naturans.presets import get_preset
+
+    assert "fabrication" not in recipe_to_dict(get_preset("fern-star").recipe)
+
+
+@pytest.mark.parametrize("suffix", [".toml", ".json"])
+def test_a_fabrication_section_survives_saving_and_loading(tmp_path, suffix):
+    from naturans.recipe import load_recipe, save_recipe
+
+    recipe = recipe_from_dict(
+        _with_fabrication(loop_hole_mm=3, thickness_mm=1.2, relief={"age_mm": 0.8})
+    )
+    save_recipe(recipe, tmp_path / f"part{suffix}")
+    loaded = load_recipe(tmp_path / f"part{suffix}")
+    assert loaded == recipe
+    section = recipe_to_dict(loaded)["fabrication"]
+    # entries that are not set are left out, and every other entry is written
+    assert "prune_mm" not in section and "frame_mm" not in section
+    assert section["thicken"] == "uniform" and section["taper"] == 0.5
+    assert section["relief"] == {"age_mm": 0.8, "ridges_mm": 0.6, "age": "steps", "age_power": 1.0}
+
+
+@pytest.mark.parametrize(
+    ("section", "message"),
+    [
+        ({"process": "laser-on-the-moon"}, "unknown process"),
+        ({"diameter_mm": 0}, "diameter_mm"),
+        ({"thicken": "lots"}, "thicken"),
+        ({"loop_hole_mm": -3}, "loop_hole_mm"),
+        ({"relief": {"age_mm": 0, "ridges_mm": 0}}, "age_mm or ridges_mm above zero"),
+        ({"glitter": True}, "glitter"),
+    ],
+)
+def test_fabrication_sections_refuse_what_cannot_be_made(section, message):
+    with pytest.raises(ValidationError, match=message):
+        recipe_from_dict(_with_fabrication(**section))

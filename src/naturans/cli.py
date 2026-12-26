@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from naturans.api import as_recipe, fit, sweep, with_changes
+from naturans.api import as_recipe, fit, grow, sweep, with_changes
 from naturans.cache import cache_info, clear_cache, grow_result
 from naturans.engraving import engraving
 from naturans.explore import (
@@ -155,6 +155,14 @@ def main() -> None:
     fit_command.add_argument("--diameter", type=float, required=True, help="tip to tip, in mm")
     fit_command.add_argument("--output", type=Path, help="result file for the crystal found")
     fit_command.set_defaults(run=_fit)
+
+    fabricate = commands.add_parser(
+        "fabricate", help="make the part that a recipe's [fabrication] section asks for"
+    )
+    fabricate.add_argument("source", help="recipe file (.toml or .json)")
+    fabricate.add_argument("output", type=Path, help="part file: .svg, .dxf, .stl, or .3mf")
+    fabricate.add_argument("--comparison", type=Path, help="PNG comparing the changes")
+    fabricate.set_defaults(run=_fabricate)
 
     prepare_command = commands.add_parser(
         "prepare", help="prepare a grown crystal for a process: SVG to cut, STL or 3MF to print"
@@ -419,6 +427,18 @@ def _fit(arguments: argparse.Namespace) -> None:
     if arguments.output:
         save_result(found.specimen.result, arguments.output)
         print(arguments.output)
+
+
+def _fabricate(arguments: argparse.Namespace) -> None:
+    recipe = as_recipe(arguments.source)
+    if recipe.fabrication is None:
+        raise SystemExit(f"{arguments.source}: the recipe has no [fabrication] section")
+    part = grow(recipe).fabricate()
+    part.save(arguments.output)
+    print(part.report())
+    print(arguments.output)
+    if arguments.comparison:
+        print(part.save_comparison(arguments.comparison))
 
 
 def _prepare(arguments: argparse.Namespace) -> None:

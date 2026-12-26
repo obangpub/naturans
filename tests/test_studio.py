@@ -5,8 +5,10 @@ import dataclasses
 import json
 import re
 import socket
+import tempfile
 import time
 import tomllib
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -550,6 +552,59 @@ def test_the_studio_tutorial_works_as_written():
     shown = " ".join(seen)
     missing = sorted(term for term in named if not term.isdigit() and term not in shown)
     assert not missing, f"the tutorial names labels the studio does not show: {missing}"
+
+
+def test_a_recipe_saved_after_making_a_part_makes_the_same_file_through_the_api():
+    from naturans.api import fabricate
+    from naturans.recipe import recipe_from_dict
+
+    async def scenario(user, studio):
+        _element(user, "preset").value = "fern-star"
+        await _grow_small(user, radius=40)
+        _element(user, "diameter").value = 60.0
+        _element(user, "part_kind").value = "relief"
+        _element(user, "relief_age").value = 0.8
+        user.find(marker="prepare").click()
+        await user.should_see("Relief part: ", retries=600)
+        (studio_3mf,) = await _download(user, "download_3mf")
+        (recipe_text,) = await _download(user, "download_recipe")
+        recipe = recipe_from_dict(tomllib.loads(recipe_text.decode()))
+        assert recipe.fabrication == studio.make.fabrication()
+        assert recipe.fabrication.relief.age_mm == 0.8
+        with tempfile.TemporaryDirectory() as folder:
+            api_3mf = fabricate(recipe).save(Path(folder) / "api.3mf").read_bytes()
+        assert api_3mf == studio_3mf
+
+    _in_studio(scenario)
+
+
+def test_a_recipe_with_a_fabrication_section_sets_the_make_tab(tmp_path):
+    from naturans.api import grow, with_changes
+    from naturans.recipe import Fabrication, save_recipe
+
+    section = Fabrication(
+        process="fdm-0.4mm", diameter_mm=70.0, frame_mm=2.0, loop_hole_mm=None, thickness_mm=3.0
+    )
+    recipe = replace(
+        with_changes(get_preset("fern-star").recipe, stop_radius=40), fabrication=section
+    )
+    save_recipe(recipe, tmp_path / "ornament.toml")
+
+    async def scenario(user, studio):
+        await _upload(user, "ornament.toml", (tmp_path / "ornament.toml").read_bytes())
+        await user.should_see("Grown.", retries=600)
+        assert _element(user, "diameter").value == 70.0
+        assert _element(user, "frame").value is True and _element(user, "frame_mm").value == 2.0
+        assert _element(user, "loop").value is False
+        assert _element(user, "thickness").value == 3.0
+        assert studio.make.fabrication() == section
+        # the design itself holds no fabrication section; the Make tab does
+        assert studio.current_recipe().fabrication is None
+        user.find(marker="prepare").click()
+        await user.should_see("Flat part: ", retries=600)
+        assert studio.make.part.report() == grow(recipe).fabricate().report()
+
+    _in_studio(scenario)
 
 
 def test_stop_ends_a_growth_promptly_and_caches_nothing():

@@ -387,3 +387,31 @@ def test_screened_sweep_needs_both_process_and_diameter(tmp_path, monkeypatch, c
             "--process",
             "fdm-0.4mm",
         )
+
+
+def test_fabricate_makes_the_part_a_recipe_asks_for(tmp_path, monkeypatch, capsys):
+    import naturans as nat
+    from naturans.recipe import recipe_from_dict, recipe_to_dict, save_recipe
+
+    document = recipe_to_dict(
+        nat.api.with_changes(nat.get_preset("fern-star").recipe, stop_radius=100)
+    )
+    plain = recipe_from_dict(document)
+    document["fabrication"] = {
+        "process": "fdm-0.4mm",
+        "diameter_mm": 60,
+        "loop_hole_mm": 3,
+        "thickness_mm": 2.4,
+    }
+    recipe = recipe_from_dict(document)
+    save_recipe(recipe, tmp_path / "ornament.toml")
+    _run(monkeypatch, "fabricate", tmp_path / "ornament.toml", tmp_path / "cli.3mf")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0] == "Prepared for fdm-0.4mm at 60 mm from tip to tip."
+    assert lines[-1] == str(tmp_path / "cli.3mf")
+    api = nat.fabricate(recipe).save(tmp_path / "api.3mf")
+    assert (tmp_path / "cli.3mf").read_bytes() == api.read_bytes()
+
+    save_recipe(plain, tmp_path / "plain.toml")
+    with pytest.raises(SystemExit, match="no \\[fabrication\\] section"):
+        _run(monkeypatch, "fabricate", tmp_path / "plain.toml", tmp_path / "x.3mf")

@@ -129,6 +129,36 @@ The ridges follow the crystal mass scaled between its 1st and 99th percentiles o
 
 The field is sampled once per lattice spacing, the resolution of the model, and interpolated within each lattice triangle; `resolution_mm` changes the spacing. The part is the outline extruded to the full height, cut by a closed solid whose top follows the field, so it is closed and manifold like the flat part. Detail finer than the nozzle or the layer height still prints, but softened.
 
+## Recipes that say how to make the design
+
+A recipe can also say how the design is made, in a `[fabrication]` section. The part then comes from the recipe alone:
+
+```toml
+[fabrication]
+process = "fdm-0.4mm"
+diameter_mm = 90.0
+thicken = "uniform"
+loop_hole_mm = 3.0
+thickness_mm = 1.2
+
+[fabrication.relief]
+age_mm = 0.6
+ridges_mm = 0.6
+```
+
+```python
+part = nat.fabricate("ornament.toml")
+part.save("ornament.3mf")
+```
+
+```bash
+naturans fabricate ornament.toml ornament.3mf
+```
+
+The section holds the process, the diameter, and the fixes of [preparing a design](#preparing-a-design-that-is-too-delicate) (`thicken`, `taper`, `prune_mm`, `frame_mm`, `loop_hole_mm`); `thickness_mm` for a printed part, which outlines for cutting do not need; and, optionally, `[fabrication.relief]` with the settings of [relief parts](#relief-parts). An entry left out is a fix not made. The studio writes the section into the recipes it saves once a part has been prepared, and fills in its Make tab from a recipe that has one.
+
+Every file of a part made this way carries the whole recipe, with its fabrication section, in its metadata or sidecar, so the file alone grows the crystal again and makes the same part: byte for byte on the same platform with the same versions of naturans and its libraries, since the provenance records both.
+
 ## Depth maps for engraving
 
 ```python

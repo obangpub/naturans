@@ -12,6 +12,7 @@ its narrow necks. Every branch tip tapers below any width, so opening always rem
 a shape passes when what comes back is one piece and the area lost stays within a tolerance.
 """
 
+import dataclasses
 import math
 import tomllib
 from collections.abc import Sequence
@@ -32,6 +33,7 @@ from naturans.geometry import ROW_HEIGHT, Shape2D, outline
 from naturans.look import GrowthTimeScale as AgeScale
 from naturans.mesh import Mesh, extrude, relief
 from naturans.provenance import provenance_record
+from naturans.recipe import Fabrication, Recipe, fabrication_to_dict, recipe_to_dict
 from naturans.render import growth_time
 from naturans.results import FieldResult
 
@@ -204,6 +206,8 @@ class Part:
     original: the outline as grown; prepared: the outline as it will be made
     before, after: the checks of the original and of the prepared outline
     result: the grown result the outline was traced from
+    fabrication: the recipe section it was made from, if made by fabricate; it also says
+    how to make the printed part (see solid)
     """
 
     original: Shape2D
@@ -214,6 +218,7 @@ class Part:
     before: FabricationCheck
     after: FabricationCheck
     result: FieldResult
+    fabrication: Fabrication | None = None
 
     def report(self) -> str:
         """The checks and changes as plain sentences."""
@@ -224,8 +229,30 @@ class Part:
         return "\n".join(lines)
 
     def save(self, path: str | Path) -> Path:
-        """Write the prepared outline as an SVG for cutting, with the report in its record."""
+        """Write the part by the suffix: the prepared outline for cutting as SVG or DXF, with
+        the report in its record, or the printed part as STL or 3MF (see solid)."""
+        path = Path(path)
+        if path.suffix in (".stl", ".3mf"):
+            return self.solid().save(path)
         return self.prepared.save(path)
+
+    def solid(self) -> Mesh:
+        """The printed part that the fabrication section asks for: flat, or in relief."""
+        settings = self.fabrication
+        if settings is None or settings.thickness_mm is None:
+            raise ValueError(
+                "a printed part needs its thickness: set thickness_mm in the fabrication "
+                "section, or call mesh or relief"
+            )
+        if settings.relief is None:
+            return self.mesh(settings.thickness_mm)
+        return self.relief(
+            settings.thickness_mm,
+            age_mm=settings.relief.age_mm,
+            ridges_mm=settings.relief.ridges_mm,
+            age=settings.relief.age,
+            age_power=settings.relief.age_power,
+        )
 
     def mesh(self, thickness_mm: float) -> Mesh:
         """The prepared outline extruded to a flat part thickness_mm thick, for printing."""
@@ -287,6 +314,34 @@ class Part:
                     draw.polygon([pixel(x, y) for x, y in hole.coords], fill=0)
             image.paste(color, (0, 0, size, size), mask)
         return image
+
+
+def fabricate(result: FieldResult, settings: Fabrication, recipe: Recipe | None = None) -> Part:
+    """Prepare a result as a recipe's fabrication section asks.
+
+    The part's files carry recipe, with settings as its fabrication section, so that each
+    file regrows the crystal and makes the same part again; without recipe, they carry the
+    model run of the result. The part's thickness and relief, if the section gives them,
+    are used by Part.save and Part.solid.
+    """
+    part = prepare(
+        result,
+        get_process(settings.process),
+        settings.diameter_mm,
+        prune_mm=settings.prune_mm,
+        thicken=None if settings.thicken == "none" else settings.thicken,
+        taper=settings.taper,
+        frame_mm=settings.frame_mm,
+        loop_hole_mm=settings.loop_hole_mm,
+    )
+    base = recipe_to_dict(recipe) if recipe is not None else dict(result.recipe)
+    document = {**base, "fabrication": fabrication_to_dict(settings)}
+    return dataclasses.replace(
+        part,
+        original=dataclasses.replace(part.original, recipe=document),
+        prepared=dataclasses.replace(part.prepared, recipe=document),
+        fabrication=settings,
+    )
 
 
 def prepare(
