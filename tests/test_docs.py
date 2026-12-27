@@ -10,7 +10,11 @@ CODE_BLOCK = re.compile(r"```python\n(.*?)```", re.DOTALL)
 LINK = re.compile(r"\]\(([^)#\s]+)(?:#[^)]*)?\)")
 TUTORIALS = sorted((DOCS / "tutorials").glob("*.md"))
 # a line each tutorial in Python prints when it has done what it set out to do
-OUTCOME = {"first-snowflake": "identical: True", "ornament": "After: can be made."}
+OUTCOME = {
+    "first-snowflake": "identical: True",
+    "ornament": "After: can be made.",
+    "exploring": "same crystal: True",
+}
 # tutorials of the studio have no code; a test walks through each in the studio instead
 WALKED_IN_THE_STUDIO = {"studio": "test_the_studio_tutorial_works_as_written"}
 

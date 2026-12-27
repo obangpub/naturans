@@ -35,7 +35,7 @@ uv run naturans outline fern.npz fern.svg --diameter 90   # for laser cutting
 
 ## Documentation
 
-For Python, start with [the first tutorial](docs/tutorials/first-snowflake.md) and [a printed ornament](docs/tutorials/ornament.md); [the model](docs/model.md), [rendering](docs/rendering.md), [exploring designs](docs/exploration.md), and [making things](docs/fabrication.md) go deeper. `uv run --group docs sphinx-build docs docs/_build/html` builds the documentation as a website (Python 3.13 or newer).
+For Python, start with [the first tutorial](docs/tutorials/first-snowflake.md), [a printed ornament](docs/tutorials/ornament.md), and [exploring designs](docs/tutorials/exploring.md); [the model](docs/model.md), [rendering](docs/rendering.md), [exploring designs](docs/exploration.md), and [making things](docs/fabrication.md) go deeper. `uv run --group docs sphinx-build docs docs/_build/html` builds the documentation as a website (Python 3.13 or newer).
 
 ## From Python
 
