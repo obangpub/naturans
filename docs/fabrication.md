@@ -129,6 +129,23 @@ The ridges follow the crystal mass scaled between its 1st and 99th percentiles o
 
 The field is sampled once per lattice spacing, the resolution of the model, and interpolated within each lattice triangle; `resolution_mm` changes the spacing. The part is the outline extruded to the full height, cut by a closed solid whose top follows the field, so it is closed and manifold like the flat part. Detail finer than the nozzle or the layer height still prints, but softened.
 
+## Designs that pass
+
+These presets, at their preset sizes, were prepared for two processes with the default fixes, and every part passes its process check. The ornaments are 90 mm across and 2.4 mm thick, with a hanging loop with a 3 mm hole, for FDM printing with a 0.4 mm nozzle; their meshes are closed, and they read back watertight from 3MF files. The panels are 150 mm across, for laser cutting in 3 mm plywood; their SVG and DXF files hold every outline as a closed line. The tests make all of them again.
+
+| Preset | Process | Area added by thickening |
+| ------- | ------------- | ------------- |
+| `fig02-stellar-dendrite` | `fdm-0.4mm` | none |
+| `notched-stellar-plate` | `fdm-0.4mm` | none |
+| `wild-fern` | `fdm-0.4mm` | none |
+| `plate-centered-dendrite` | `fdm-0.4mm` | +2.4 % |
+| `fern-star` | `fdm-0.4mm` | +31.6 % |
+| `fig02-sectored-plate` | `laser-plywood-3mm` | none |
+| `notched-stellar-plate` | `laser-plywood-3mm` | none |
+| `fig02-stellar-dendrite` | `laser-plywood-3mm` | +9.7 % |
+
+Passing the check means that what remains narrower than the narrowest feature is at most 2 % of the area: every branch tip tapers below any width, so no outline is free of narrow parts altogether. The profiles' values are starting points rather than guarantees ([process profiles](#process-profiles)), so a first print or cut on your own machine is the real test.
+
 ## Recipes that say how to make the design
 
 A recipe can also say how the design is made, in a `[fabrication]` section. The part then comes from the recipe alone:
